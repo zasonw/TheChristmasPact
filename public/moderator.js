@@ -133,6 +133,7 @@ async function loadSession(token, body = {}) {
   syncedAt = performance.now();
   if (rosterSessionId !== session.id) {
     playerList.replaceChildren();
+    trial.replaceChildren();
     if (session.id) {
       try {
         await loadRoster(token);
@@ -150,6 +151,7 @@ function signOut() {
   session = undefined;
   rosterSessionId = undefined;
   playerList.replaceChildren();
+  trial.replaceChildren();
   moderatorConsole.hidden = true;
   login.hidden = false;
 }
@@ -244,3 +246,49 @@ setInterval(async () => {
     busy = false;
   }
 }, 5000);
+
+const trial = document.querySelector('#trial');
+function trialAdmin(button, op, slot) {
+  if (op === 'setup' && !confirm('确认固定当前人数并分配试玩身份？')) return;
+  if (op === 'rotate' && !confirm('原凭证将立即失效，确认重发？')) return;
+  run(button, async () => {
+    const game = session.id;
+    const rows = await request('/rest/v1/rpc/pact_trial_admin', { game, op, slot }, accessToken);
+    if (session?.id !== game || !accessToken) return;
+    trial.replaceChildren();
+    if (!rows.length) trial.textContent = '本场未启用试玩。';
+    const attempts = rows.flatMap(row => row.history || []);
+    for (const kind of ['spot', 'cards']) {
+      const done = attempts.filter(([game, status]) => game === kind && status !== 'playing');
+      if (!done.length) continue;
+      const wins = done.filter(([, status]) => status === 'won').length;
+      const average = done.reduce((sum, entry) => sum + entry[2], 0) / done.length;
+      const summary = document.createElement('p');
+      summary.textContent = (kind === 'spot' ? '找不同' : '记忆牌') +
+        ' · 成功 ' + wins + '/' + done.length + ' (' + Math.round(100 * wins / done.length) +
+        '%) · 平均 ' + average.toFixed(1) + ' 秒';
+      trial.append(summary);
+    }
+    for (const row of rows) {
+      const line = document.createElement('p');
+      line.textContent = '#' + row.n + ' · 累计扣 ' + row.cost + ' 分 ' +
+        (row.history || []).map(([kind, state, time]) =>
+          (kind === 'spot' ? '找不同' : '记忆牌') + ' ' + state + ' ' + (time ?? '…') + 's').join(' / ');
+      if (row.code) {
+        const input = document.createElement('input');
+        input.readOnly = true;
+        input.value = new URL('./index.html#' + row.code, location.href).href;
+        input.onclick = () => input.select();
+        line.append(input);
+      }
+      const reset = document.createElement('button');
+      reset.className = 'secondary';
+      reset.textContent = row.code ? '重发入场码' : '撤销凭证并重发';
+      reset.onclick = () => trialAdmin(reset, 'rotate', row.n);
+      line.append(reset);
+      trial.append(line);
+    }
+  }, () => '请检查是否已部署试玩迁移、保存至少两人且未分配身份。');
+}
+document.querySelector('#setup').onclick = e => trialAdmin(e.target, 'setup');
+document.querySelector('#audit').onclick = e => trialAdmin(e.target, 'status');

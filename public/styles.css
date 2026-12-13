@@ -29,3 +29,16 @@ button:disabled { opacity: .6; cursor: wait; }
 .player-links .secondary { margin-top: 0; }
 .score-value { margin: .5rem 0 0; font-variant-numeric: tabular-nums; }
 .score-value output { font-size: 3rem; font-weight: 700; }
+
+.play main { margin: 4vh auto; }
+.play section { margin: .8rem 0; padding: 1rem; }
+.play button { margin: .3rem .25rem .3rem 0; }
+.play input { margin-bottom: .5rem; }
+.play h3, #notice, #timer { color: #e6bd84; }
+#timer { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; margin: .7rem 0; }
+.board button { position: relative; background: #f5eee0; border: 3px solid transparent; padding: .2rem; margin: 0; min-height: 64px; font-size: clamp(1.45rem, 7vw, 2rem); }
+.board button:disabled { opacity: 1; cursor: default; }
+.board button.chosen { border-color: #ffb450; background: #ffd698; }
+.board button.chosen::after { content: attr(data-mark); position: absolute; right: 1px; top: 1px; background: #963a32; color: white; font-size: .85rem; border-radius: 50%; width: 1.3rem; }
+.board button.correct { outline: 3px solid #68e4aa; border-radius: 40%; }
