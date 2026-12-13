@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>圣诞密约 · 我的积分</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./player.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p id="event-title"></p>
+      <h1>我的积分</h1>
+    </header>
+    <section>
+      <div id="score" hidden>
+        <h2 id="player-number"></h2>
+        <p class="score-value"><output id="points" aria-live="polite"></output> 分</p>
+      </div>
+      <p id="message" role="status">正在读取积分…</p>
+      <noscript>请启用 JavaScript 后重新打开页面。</noscript>
+    </section>
+  </main>
+</body>
+</html>

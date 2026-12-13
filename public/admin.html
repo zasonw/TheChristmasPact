@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>圣诞密约 · 主持人控制台</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./moderator.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p>主持人控制台</p>
+      <h1>圣诞密约</h1>
+    </header>
+    <section>
+      <noscript>请启用 JavaScript 后重新打开页面。</noscript>
+      <form id="login">
+        <label>电子邮箱<input name="email" type="email" autocomplete="username" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <button>登录</button>
+      </form>
+      <div id="console" hidden>
+        <div class="session">
+          <div>
+            <p id="phase"></p>
+            <h2 id="session-title"></h2>
+          </div>
+          <span id="clock" hidden></span>
+        </div>
+        <form id="create-session" hidden>
+          <label>场次名称<input name="title" maxlength="80" required></label>
+          <button>建立场次</button>
+        </form>
+        <button id="start" type="button" hidden>开始游戏</button>
+        <p id="reminder" hidden>请提醒玩家，游戏将在第 28 分钟锁定。</p>
+        <div id="roster" hidden>
+          <h3>玩家与积分</h3>
+          <p>每位玩家通过自己的链接查看积分。减少人数会暂停编号较大的链接。</p>
+          <form id="resize-roster" class="roster-form">
+            <label>玩家人数<input name="count" type="number" min="1" max="200" value="20" required></label>
+            <button>保存人数</button>
+          </form>
+          <button id="refresh-roster" type="button" class="secondary">刷新名单</button>
+          <ul id="players" class="players"></ul>
+        </div>
+        <button id="logout" type="button" class="secondary">退出登录</button>
+      </div>
+      <p id="message" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

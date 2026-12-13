@@ -1,5 +1,4 @@
-const supabaseUrl = 'https://piycsxltklqtkottkzta.supabase.co';
-const publishableKey = 'sb_publishable_zL3wf2c0LfFIujxnBsL6wA_vXR3IgzI';
+import { request } from './supabase.js';
 
 const login = document.querySelector('#login');
 const moderatorConsole = document.querySelector('#console');
@@ -9,6 +8,10 @@ const logout = document.querySelector('#logout');
 const clock = document.querySelector('#clock');
 const reminder = document.querySelector('#reminder');
 const message = document.querySelector('#message');
+const roster = document.querySelector('#roster');
+const resizeRoster = document.querySelector('#resize-roster');
+const playerList = document.querySelector('#players');
+const refreshRoster = document.querySelector('#refresh-roster');
 
 const labels = {
   EMPTY: '尚未建立场次',
@@ -22,19 +25,77 @@ let accessToken;
 let session;
 let syncedAt;
 let busy = false;
+let rosterSessionId;
 
-async function request(path, body, token) {
-  const headers = { apikey: publishableKey, 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = 'Bearer ' + token;
+async function loadRoster(token, body = {}) {
+  const id = session.id;
+  const players = await request('/rest/v1/rpc/pact_moderator_roster', {
+    target_session: id,
+    ...body,
+  }, token);
+  if (token !== accessToken || session?.id !== id) return;
 
-  const response = await fetch(supabaseUrl + path, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
+  rosterSessionId = id;
+  resizeRoster.elements.count.value = players.length || 20;
+  playerList.replaceChildren(...players.map(makePlayerRow));
+  render();
+}
+
+function makePlayerRow(player) {
+  const row = document.createElement('li');
+  const form = document.createElement('form');
+  form.className = 'roster-form';
+  const label = document.createElement('label');
+  label.textContent = `玩家 ${String(player.number).padStart(3, '0')} 积分`;
+  const points = document.createElement('input');
+  Object.assign(points, { type: 'number', min: '-9999999.99', max: '9999999.99',
+    step: '0.01', required: true, value: player.points });
+  label.append(points);
+  const save = document.createElement('button');
+  save.textContent = '保存积分';
+  form.append(label, save);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    run(save, async () => {
+      try {
+        await loadRoster(accessToken, {
+          operation: 'score', target_player: player.number,
+          new_points: points.valueAsNumber, expected_points: player.points,
+        });
+      } catch (error) {
+        if (error.cause === 409) await loadRoster(accessToken);
+        throw error;
+      }
+      message.textContent = '积分已保存。';
+    }, error => error.cause === 409
+      ? '其他主持人已更新积分。名单已刷新，请确认后重试。'
+      : '无法保存积分，请检查场次状态。');
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error('Request failed', { cause: response.status });
-  return data;
+
+  const url = new URL('./player.html', window.location.href);
+  url.hash = player.token;
+  const link = document.createElement('a');
+  link.href = url.href;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.textContent = '玩家积分链接';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'secondary';
+  copy.textContent = '复制链接';
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      message.textContent = '已复制玩家链接。';
+    } catch {
+      message.textContent = '请通过链接菜单复制玩家链接。';
+    }
+  });
+  const actions = document.createElement('div');
+  actions.className = 'player-links';
+  actions.append(link, copy);
+  row.append(form, actions);
+  return row;
 }
 
 function render() {
@@ -57,6 +118,11 @@ function render() {
   createSession.hidden = phase !== 'EMPTY' && phase !== 'LOCKED';
   start.hidden = phase !== 'LOBBY';
   reminder.hidden = phase !== 'ACTIVE' || now < Date.parse(session.started_at) + 26 * 60_000;
+  roster.hidden = !session.id;
+  const rosterReadOnly = phase === 'LOCKED' || rosterSessionId !== session.id;
+  for (const input of roster.querySelectorAll('form input, form button')) {
+    input.disabled = rosterReadOnly;
+  }
 }
 
 async function loadSession(token, body = {}) {
@@ -65,12 +131,25 @@ async function loadSession(token, body = {}) {
 
   session = next;
   syncedAt = performance.now();
+  if (rosterSessionId !== session.id) {
+    playerList.replaceChildren();
+    if (session.id) {
+      try {
+        await loadRoster(token);
+      } catch (error) {
+        if (error.cause === 401 || error.cause === 403) throw error;
+        message.textContent = '暂时无法读取玩家名单。';
+      }
+    }
+  }
   render();
 }
 
 function signOut() {
   accessToken = undefined;
   session = undefined;
+  rosterSessionId = undefined;
+  playerList.replaceChildren();
   moderatorConsole.hidden = true;
   login.hidden = false;
 }
@@ -87,6 +166,7 @@ async function run(button, work, errorMessage) {
   } finally {
     busy = false;
     button.disabled = false;
+    render();
   }
 }
 
@@ -130,6 +210,19 @@ start.addEventListener('click', () => {
 logout.addEventListener('click', () => {
   signOut();
   message.textContent = '';
+});
+
+resizeRoster.addEventListener('submit', event => {
+  event.preventDefault();
+  const count = resizeRoster.elements.count.valueAsNumber;
+  run(event.submitter, async () => {
+    await loadRoster(accessToken, { operation: 'resize', new_count: count });
+    message.textContent = '玩家人数已保存。';
+  }, () => '无法保存人数，请检查场次状态。');
+});
+
+refreshRoster.addEventListener('click', () => {
+  run(refreshRoster, () => loadRoster(accessToken), () => '暂时无法读取玩家名单。');
 });
 
 setInterval(render, 250);
