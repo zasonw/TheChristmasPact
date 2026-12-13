@@ -29,10 +29,14 @@ let rosterSessionId;
 
 async function loadRoster(token, body = {}) {
   const id = session.id;
-  const players = await request('/rest/v1/rpc/pact_moderator_roster', {
-    target_session: id,
-    ...body,
-  }, token);
+  const players = await request(
+    '/rest/v1/rpc/pact_moderator_roster',
+    {
+      target_session: id,
+      ...body,
+    },
+    token,
+  );
   if (token !== accessToken || session?.id !== id) return;
 
   rosterSessionId = id;
@@ -48,28 +52,41 @@ function makePlayerRow(player) {
   const label = document.createElement('label');
   label.textContent = `玩家 ${String(player.number).padStart(3, '0')} 积分`;
   const points = document.createElement('input');
-  Object.assign(points, { type: 'number', min: '-9999999.99', max: '9999999.99',
-    step: '0.01', required: true, value: player.points });
+  Object.assign(points, {
+    type: 'number',
+    min: '-9999999.99',
+    max: '9999999.99',
+    step: '0.01',
+    required: true,
+    value: player.points,
+  });
   label.append(points);
   const save = document.createElement('button');
   save.textContent = '保存积分';
   form.append(label, save);
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    run(save, async () => {
-      try {
-        await loadRoster(accessToken, {
-          operation: 'score', target_player: player.number,
-          new_points: points.valueAsNumber, expected_points: player.points,
-        });
-      } catch (error) {
-        if (error.cause === 409) await loadRoster(accessToken);
-        throw error;
-      }
-      message.textContent = '积分已保存。';
-    }, error => error.cause === 409
-      ? '其他主持人已更新积分。名单已刷新，请确认后重试。'
-      : '无法保存积分，请检查场次状态。');
+    run(
+      save,
+      async () => {
+        try {
+          await loadRoster(accessToken, {
+            operation: 'score',
+            target_player: player.number,
+            new_points: points.valueAsNumber,
+            expected_points: player.points,
+          });
+        } catch (error) {
+          if (error.cause === 409) await loadRoster(accessToken);
+          throw error;
+        }
+        message.textContent = '积分已保存。';
+      },
+      (error) =>
+        error.cause === 409
+          ? '其他主持人已更新积分。名单已刷新，请确认后重试。'
+          : '无法保存积分，请检查场次状态。',
+    );
   });
 
   const url = new URL('./player.html', window.location.href);
@@ -102,23 +119,36 @@ function render() {
   if (!session) return;
   const now = Date.parse(session.server_now) + performance.now() - syncedAt;
   const phase = session.started_at
-    ? now >= Date.parse(session.lock_at) ? 'LOCKED'
-      : now >= Date.parse(session.active_at) ? 'ACTIVE' : 'BRIEFING'
+    ? now >= Date.parse(session.lock_at)
+      ? 'LOCKED'
+      : now >= Date.parse(session.active_at)
+        ? 'ACTIVE'
+        : 'BRIEFING'
     : session.phase;
 
   clock.hidden = !session.started_at;
   if (session.started_at) {
-    const remaining = Math.max(0, Math.ceil((Date.parse(session.lock_at) - now) / 1000));
+    const remaining = Math.max(
+      0,
+      Math.ceil((Date.parse(session.lock_at) - now) / 1000),
+    );
     clock.textContent = [Math.floor(remaining / 60), remaining % 60]
-      .map(value => String(value).padStart(2, '0')).join(':');
+      .map((value) => String(value).padStart(2, '0'))
+      .join(':');
   }
 
   document.querySelector('#phase').textContent = labels[phase];
   document.querySelector('#session-title').textContent = session.title ?? '';
   createSession.hidden = phase !== 'EMPTY' && phase !== 'LOCKED';
   start.hidden = phase !== 'LOBBY';
-  reminder.hidden = phase !== 'ACTIVE' || now < Date.parse(session.started_at) + 26 * 60_000;
+  reminder.hidden =
+    phase !== 'ACTIVE' || now < Date.parse(session.started_at) + 26 * 60_000;
   roster.hidden = !session.id;
+  document.querySelector('#settings').hidden = !!session.started_at;
+  const fixed = snapshot?.count && snapshot.game === session.id;
+  resizeRoster.hidden = !!fixed;
+  playerList.hidden = !!fixed;
+  document.querySelector('#setup').hidden = !!fixed || !!session.started_at;
   const rosterReadOnly = phase === 'LOCKED' || rosterSessionId !== session.id;
   for (const input of roster.querySelectorAll('form input, form button')) {
     input.disabled = rosterReadOnly;
@@ -126,10 +156,16 @@ function render() {
 }
 
 async function loadSession(token, body = {}) {
-  const next = await request('/rest/v1/rpc/pact_moderator_session', body, token);
+  const next = await request(
+    '/rest/v1/rpc/pact_moderator_session',
+    body,
+    token,
+  );
   if (token !== accessToken) return;
 
   session = next;
+  if (session.id) await refreshMonitor(token, session.id);
+  if (token !== accessToken) return;
   syncedAt = performance.now();
   if (rosterSessionId !== session.id) {
     playerList.replaceChildren();
@@ -148,7 +184,8 @@ async function loadSession(token, body = {}) {
 
 function signOut() {
   accessToken = undefined;
-  session = undefined;
+  session = snapshot = undefined;
+  document.querySelector('#monitor').hidden = true;
   rosterSessionId = undefined;
   playerList.replaceChildren();
   trial.replaceChildren();
@@ -172,41 +209,72 @@ async function run(button, work, errorMessage) {
   }
 }
 
-login.addEventListener('submit', event => {
+login.addEventListener('submit', (event) => {
   event.preventDefault();
   const credentials = Object.fromEntries(new FormData(login));
-  run(event.submitter, async () => {
-    const auth = await request('/auth/v1/token?grant_type=password', credentials);
-    accessToken = auth.access_token;
-    try {
-      await loadSession(accessToken);
-    } catch (error) {
-      signOut();
-      throw error;
-    }
-    login.reset();
-    login.hidden = true;
-    moderatorConsole.hidden = false;
-  }, error => error.cause === 403 ? '这个账号没有主持人权限。' : '登录失败，请检查账号或网络后重试。');
+  run(
+    event.submitter,
+    async () => {
+      const auth = await request(
+        '/auth/v1/token?grant_type=password',
+        credentials,
+      );
+      accessToken = auth.access_token;
+      try {
+        await loadSession(accessToken);
+      } catch (error) {
+        signOut();
+        throw error;
+      }
+      login.reset();
+      login.hidden = true;
+      moderatorConsole.hidden = false;
+    },
+    (error) =>
+      error.cause === 403
+        ? '这个账号没有主持人权限。'
+        : '登录失败，请检查账号或网络后重试。',
+  );
 });
 
-createSession.addEventListener('submit', event => {
+createSession.addEventListener('submit', (event) => {
   event.preventDefault();
   const title = new FormData(createSession).get('title').trim();
   if (!title) {
     message.textContent = '请输入场次名称。';
     return;
   }
-  run(event.submitter, async () => {
-    await loadSession(accessToken, { action: 'create', session_title: title });
-    createSession.reset();
-  }, () => '无法建立场次，请刷新场次状态后重试。');
+  run(
+    event.submitter,
+    async () => {
+      await loadSession(accessToken, {
+        action: 'create',
+        session_title: title,
+      });
+      createSession.reset();
+    },
+    () => '无法建立场次，请刷新场次状态后重试。',
+  );
 });
 
 start.addEventListener('click', () => {
-  if (!session || !window.confirm('现在开始计时？第 5 分钟开放游戏，第 28 分钟锁定。')) return;
-  run(start, () => loadSession(accessToken, { action: 'start', session_id: session.id }),
-    () => '无法确认开始状态，请稍候查看最新状态。');
+  const check = snapshot?.count
+    ? '固定名单 ' +
+      snapshot.count +
+      ' 人，未入场 ' +
+      snapshot.missing.length +
+      ' 人。'
+    : '';
+  if (
+    !session ||
+    !window.confirm(check + '现在开始计时？第 5 分钟开放游戏，第 28 分钟锁定。')
+  )
+    return;
+  run(
+    start,
+    () => loadSession(accessToken, { action: 'start', session_id: session.id }),
+    () => '无法确认开始状态，请稍候查看最新状态。',
+  );
 });
 
 logout.addEventListener('click', () => {
@@ -214,17 +282,25 @@ logout.addEventListener('click', () => {
   message.textContent = '';
 });
 
-resizeRoster.addEventListener('submit', event => {
+resizeRoster.addEventListener('submit', (event) => {
   event.preventDefault();
   const count = resizeRoster.elements.count.valueAsNumber;
-  run(event.submitter, async () => {
-    await loadRoster(accessToken, { operation: 'resize', new_count: count });
-    message.textContent = '玩家人数已保存。';
-  }, () => '无法保存人数，请检查场次状态。');
+  run(
+    event.submitter,
+    async () => {
+      await loadRoster(accessToken, { operation: 'resize', new_count: count });
+      message.textContent = '玩家人数已保存。';
+    },
+    () => '无法保存人数，请检查场次状态。',
+  );
 });
 
 refreshRoster.addEventListener('click', () => {
-  run(refreshRoster, () => loadRoster(accessToken), () => '暂时无法读取玩家名单。');
+  run(
+    refreshRoster,
+    () => loadRoster(accessToken),
+    () => '暂时无法读取玩家名单。',
+  );
 });
 
 setInterval(render, 250);
@@ -251,44 +327,307 @@ const trial = document.querySelector('#trial');
 function trialAdmin(button, op, slot) {
   if (op === 'setup' && !confirm('确认固定当前人数并分配试玩身份？')) return;
   if (op === 'rotate' && !confirm('原凭证将立即失效，确认重发？')) return;
-  run(button, async () => {
-    const game = session.id;
-    const rows = await request('/rest/v1/rpc/pact_trial_admin', { game, op, slot }, accessToken);
-    if (session?.id !== game || !accessToken) return;
-    trial.replaceChildren();
-    if (!rows.length) trial.textContent = '本场未启用试玩。';
-    const attempts = rows.flatMap(row => row.history || []);
-    for (const kind of ['spot', 'cards']) {
-      const done = attempts.filter(([game, status]) => game === kind && status !== 'playing');
-      if (!done.length) continue;
-      const wins = done.filter(([, status]) => status === 'won').length;
-      const average = done.reduce((sum, entry) => sum + entry[2], 0) / done.length;
-      const summary = document.createElement('p');
-      summary.textContent = (kind === 'spot' ? '找不同' : '记忆牌') +
-        ' · 成功 ' + wins + '/' + done.length + ' (' + Math.round(100 * wins / done.length) +
-        '%) · 平均 ' + average.toFixed(1) + ' 秒';
-      trial.append(summary);
-    }
-    for (const row of rows) {
-      const line = document.createElement('p');
-      line.textContent = '#' + row.n + ' · 累计扣 ' + row.cost + ' 分 ' +
-        (row.history || []).map(([kind, state, time]) =>
-          (kind === 'spot' ? '找不同' : '记忆牌') + ' ' + state + ' ' + (time ?? '…') + 's').join(' / ');
-      if (row.code) {
-        const input = document.createElement('input');
-        input.readOnly = true;
-        input.value = new URL('./index.html#' + row.code, location.href).href;
-        input.onclick = () => input.select();
-        line.append(input);
+  run(
+    button,
+    async () => {
+      const game = session.id;
+      const rows = await request(
+        '/rest/v1/rpc/pact_trial_admin',
+        { game, op, slot },
+        accessToken,
+      );
+      await refreshMonitor(accessToken, game);
+      if (session?.id !== game || !accessToken) return;
+      trial.replaceChildren();
+      if (!rows.length) trial.textContent = '本场未启用试玩。';
+      const attempts = rows.flatMap((row) => row.history || []);
+      for (const kind of ['spot', 'cards']) {
+        const done = attempts.filter(
+          ([game, status]) => game === kind && status !== 'playing',
+        );
+        if (!done.length) continue;
+        const wins = done.filter(([, status]) => status === 'won').length;
+        const average =
+          done.reduce((sum, entry) => sum + entry[2], 0) / done.length;
+        const summary = document.createElement('p');
+        summary.textContent =
+          (kind === 'spot' ? '找不同' : '记忆牌') +
+          ' · 成功 ' +
+          wins +
+          '/' +
+          done.length +
+          ' (' +
+          Math.round((100 * wins) / done.length) +
+          '%) · 平均 ' +
+          average.toFixed(1) +
+          ' 秒';
+        trial.append(summary);
       }
-      const reset = document.createElement('button');
-      reset.className = 'secondary';
-      reset.textContent = row.code ? '重发入场码' : '撤销凭证并重发';
-      reset.onclick = () => trialAdmin(reset, 'rotate', row.n);
-      line.append(reset);
-      trial.append(line);
-    }
-  }, () => '请检查是否已部署试玩迁移、保存至少两人且未分配身份。');
+      for (const row of rows) {
+        const line = document.createElement('p');
+        line.dataset.player = row.n;
+        line.textContent =
+          '#' +
+          row.n +
+          (row.code ? ' 未入场' : row.online ? ' 在线' : ' 暂未连接') +
+          (row.team ? ' · 联盟 ' + row.team : ' · 自由玩家') +
+          ' · 挑战 ' +
+          row.starts +
+          ' 次 · 累计扣 ' +
+          row.cost +
+          ' 分 ' +
+          (row.history || [])
+            .map(
+              ([kind, state, time]) =>
+                (kind === 'spot' ? '找不同' : '记忆牌') +
+                ' ' +
+                (roundLabels[state] || state) +
+                ' ' +
+                (time ?? '…') +
+                's',
+            )
+            .join(' / ');
+        if (row.code) {
+          const input = document.createElement('input');
+          input.readOnly = true;
+          input.value = new URL('./index.html#' + row.code, location.href).href;
+          input.onclick = () => input.select();
+          const copy = document.createElement('button');
+          copy.textContent = '复制入场链接';
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(input.value);
+              copy.textContent = '已复制';
+            } catch {
+              input.select();
+            }
+          };
+          line.append(input, copy);
+        }
+        const reset = document.createElement('button');
+        reset.className = 'secondary';
+        reset.textContent = row.code ? '重发入场码' : '撤销凭证并重发';
+        reset.onclick = () => trialAdmin(reset, 'rotate', row.n);
+        line.append(reset);
+        trial.append(line);
+      }
+      filterPlayers();
+    },
+    () => '请检查是否已部署试玩迁移、保存至少两人且未分配身份。',
+  );
 }
-document.querySelector('#setup').onclick = e => trialAdmin(e.target, 'setup');
-document.querySelector('#audit').onclick = e => trialAdmin(e.target, 'status');
+document.querySelector('#setup').onclick = (e) => trialAdmin(e.target, 'setup');
+document.querySelector('#audit').onclick = (e) =>
+  trialAdmin(e.target, 'status');
+
+let snapshot;
+const byId = (id) => document.getElementById(id);
+const roundLabels = {
+  waiting: '准备中',
+  playing: '进行中',
+  won: '成功',
+  lost: '失败',
+  expired: '已超时',
+  cancelled: '已放弃',
+  changed: '成员变更',
+  limit: '达到上限',
+  short: '剩余时间不足',
+};
+const requestLabels = {
+  pending: '待回应',
+  voting: '入盟表决',
+  expired: '已过期',
+  joined: '已加入',
+  rejected: '已拒绝',
+  changed: '成员已变动',
+  withdrawn: '已撤回',
+};
+const gameNames = {
+  split: '分裂密码',
+  order: '默契排列',
+  spot: '图片找不同',
+  cards: '扑克牌记忆',
+};
+function filterPlayers() {
+  const number = Number(byId('player-search').value);
+  for (const row of trial.querySelectorAll('[data-player]'))
+    row.hidden = !!number && Number(row.dataset.player) !== number;
+}
+byId('player-search').oninput = filterPlayers;
+async function refreshMonitor(token, game) {
+  try {
+    const data = await request(
+      '/rest/v1/rpc/pact_trial_admin',
+      { game, op: 'monitor' },
+      token,
+    );
+    if (token !== accessToken || session?.id !== game) return;
+    if (snapshot?.game !== game) fillConfig(data.rules);
+    snapshot = { ...data, game };
+    previewConfig(data.rules);
+    byId('monitor').hidden = !data.count;
+    if (!data.count) return;
+    byId('overview').textContent =
+      '已入场 ' +
+      (data.count - data.missing.length) +
+      '/' +
+      data.count +
+      ' · 未入场 ' +
+      (data.missing.join('、') || '无') +
+      ' · 已结盟 ' +
+      data.members +
+      ' · 自由玩家 ' +
+      (data.count - data.members) +
+      ' · 可用情报 ' +
+      (data.stock - data.held) +
+      ' · 预留 ' +
+      data.held +
+      ' · 已发放 ' +
+      data.issued +
+      ' · 验证 ' +
+      data.cost +
+      ' 次';
+    byId('invitations').replaceChildren();
+    for (const [sender, n, status, count, size] of data.requests || []) {
+      const line = document.createElement('p');
+      line.textContent =
+        '#' +
+        sender +
+        ' → #' +
+        n +
+        ' · ' +
+        requestLabels[status] +
+        ' · ' +
+        count +
+        '/' +
+        size;
+      byId('invitations').append(line);
+    }
+    drawProgress();
+  } catch {
+    // The legacy score-only deployment does not have this RPC.
+    if (snapshot?.game === game) byId('overview').textContent = '正在同步…';
+  }
+}
+function drawProgress() {
+  const filter = byId('filter').value;
+  const search = byId('search').value.trim();
+  const now = Date.parse(session?.server_now);
+  byId('progress').replaceChildren();
+  for (const r of snapshot?.rounds || []) {
+    if (
+      search &&
+      !r.members.includes(Number(search)) &&
+      !r.id.startsWith(search)
+    )
+      continue;
+    const live = ['waiting', 'playing'].includes(r.state);
+    if (
+      filter === 'demo'
+        ? !r.demo
+        : filter === 'ended'
+          ? live
+          : filter && r.state !== filter
+    )
+      continue;
+    const line = document.createElement('p');
+    const solo = ['spot', 'cards'].includes(r.kind);
+    const elapsed = now - Date.parse(r.start);
+    const phase =
+      r.state !== 'playing'
+        ? roundLabels[r.state]
+        : elapsed < 0
+          ? '倒数'
+          : solo && elapsed < snapshot.rules.watch * 1000
+            ? '看题'
+            : '作答';
+    line.textContent =
+      r.id.slice(0, 8) +
+      ' · ' +
+      (r.demo ? '示范 · ' : '') +
+      gameNames[r.kind] +
+      ' · ' +
+      phase +
+      ' · 成员 ' +
+      r.members.join('、') +
+      ' · 发起 #' +
+      r.leader +
+      (r.state === 'waiting'
+        ? ' · 已准备 ' +
+          r.ready.length +
+          '/' +
+          r.members.length +
+          ' · 未准备 ' +
+          r.members.filter((n) => !r.ready.includes(n)).join('、')
+        : ' · 已提交 ' + (r.submitted.join('、') || '无')) +
+      (live
+        ? ' · 剩余 ' +
+          Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000)) +
+          ' 秒'
+        : ' · 发放 ' + r.reward + ' 人') +
+      (solo && !r.demo ? ' · 扣 1 分' : '');
+    byId('progress').append(line);
+  }
+}
+byId('search').oninput = drawProgress;
+byId('filter').onchange = drawProgress;
+
+const limits = {
+  starts: '联盟挑战次数',
+  wins: '联盟成功上限',
+  checks: '个人验证次数',
+  split: '密码秒数',
+  order: '排列秒数',
+  watch: '看题秒数',
+  answer: '个人作答秒数',
+};
+const settings = byId('settings');
+for (const [name, text] of Object.entries(limits)) {
+  const label = document.createElement('label');
+  label.textContent = text;
+  const input = document.createElement('input');
+  Object.assign(input, {
+    type: 'number',
+    min: 1,
+    max: 99,
+    name,
+    required: true,
+  });
+  label.append(input);
+  byId('limits').append(label);
+}
+function fillConfig(rules) {
+  for (const name of Object.keys(limits))
+    settings.elements[name].value = rules[name];
+  for (const input of settings.querySelectorAll('[name=games]'))
+    input.checked = rules.games.includes(input.value);
+}
+function previewConfig(rules) {
+  byId('preview').textContent =
+    rules.games.map((k) => gameNames[k]).join('、') +
+    ' · ' +
+    Object.entries(limits)
+      .map(([key, text]) => text + ' ' + rules[key])
+      .join(' · ') +
+    ' · 审批关闭';
+}
+settings.onsubmit = (event) => {
+  event.preventDefault();
+  const form = new FormData(settings);
+  const rules = { games: form.getAll('games') };
+  for (const name of Object.keys(limits)) rules[name] = Number(form.get(name));
+  run(
+    event.submitter,
+    async () => {
+      const game = session.id;
+      await request(
+        '/rest/v1/rpc/pact_trial_admin',
+        { game, op: 'configure', settings: rules },
+        accessToken,
+      );
+      await refreshMonitor(accessToken, game);
+      message.textContent = '试玩设置已保存。';
+    },
+    () => '至少选一款游戏，成功上限不得超过挑战次数，仅开场前可修改。',
+  );
+};

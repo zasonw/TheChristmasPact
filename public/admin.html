@@ -44,7 +44,32 @@
           </form>
           <button id="refresh-roster" type="button" class="secondary">刷新名单</button>
           <h3>固定名单试玩</h3><p>仅限开场前。分配身份后本场人数固定。请私下发送一次性游戏链接。</p>
+          <details id="config"><summary>试玩设置 · 开场后冻结</summary>
+            <form id="settings">
+            <fieldset><legend>开放游戏</legend>
+            <label><input type="checkbox" name="games" value="split" checked>分裂密码</label>
+            <label><input type="checkbox" name="games" value="order" checked>默契排列</label>
+            <label><input type="checkbox" name="games" value="spot" checked>图片找不同</label>
+            <label><input type="checkbox" name="games" value="cards" checked>扑克牌记忆</label></fieldset>
+            <div id="limits"></div><button>保存试玩设置</button>
+            </form><p id="preview"></p>
+          </details>
           <button id="setup">分配测试身份</button> <button id="audit" class="secondary">查看入场码与扣分</button>
+          <div id="monitor" hidden>
+            <h3>总览</h3><p id="overview"></p>
+            <details><summary>联盟与挑战 · 只读</summary>
+              <label>玩家编号或轮次<input id="search"></label>
+              <select id="filter" aria-label="轮次筛选">
+                <option value="">全部</option><option value="waiting">准备中</option>
+                <option value="demo">示范</option><option value="playing">进行中</option>
+                <option value="ended">已结束</option>
+              </select>
+              <div id="progress"></div>
+            </details>
+            <details><summary>邀请与申请记录</summary><div id="invitations"></div></details>
+            <h3>玩家与扣分明细</h3>
+            <label>按编号查找<input id="player-search" inputmode="numeric"></label>
+          </div>
           <div id="trial"></div>
           <ul id="players" class="players"></ul>
         </div>

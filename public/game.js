@@ -81,8 +81,19 @@ async function sync(op = 'status', data) {
   clearTimeout(timer);
   try {
     if (op !== 'status') {
+      if (op === 'answer')
+        sessionStorage.setItem(storeKey('retry'), JSON.stringify(data));
+      if (op === 'answer') {
+        notice.textContent = '正在确认';
+        const submit = game.querySelector('.submit');
+        if (submit) submit.disabled = true;
+      }
       notice.textContent =
         (await rpc(op, data)).error || (op === 'invite' ? '邀请已发送' : '');
+      if (op === 'answer') {
+        sessionStorage.removeItem(storeKey('retry'));
+        previous = null;
+      }
       pending = null;
     }
     const s = await rpc('status');
@@ -95,18 +106,33 @@ async function sync(op = 'status', data) {
       $('resume').hidden = true;
       return;
     }
-    if (notice.textContent.startsWith('同步失败')) notice.textContent = '';
-    $('login').hidden = true;
     state = s;
+    const retry = JSON.parse(
+      sessionStorage.getItem(storeKey('retry')) || 'null',
+    );
+    if (retry) {
+      if (
+        s.round?.id === retry.id &&
+        s.round.state === 'playing' &&
+        !s.round.submitted
+      )
+        queued = ['answer', retry];
+      else sessionStorage.removeItem(storeKey('retry'));
+    }
+    if (notice.textContent.startsWith('连接中')) notice.textContent = '';
+    $('login').hidden = true;
     synced = performance.now();
-    const signature = JSON.stringify({ ...s, now: null });
+    const signature = JSON.stringify(
+      activeRound(s.round) ? [s.round, s.active] : { ...s, now: null },
+    );
     if (previous !== signature) {
+      if (s.round?.id !== turn) scrollTo(0, 0);
       render(s);
       previous = signature;
     }
     tick();
   } catch {
-    notice.textContent = '同步失败，正在重连。请核对记录后再操作。';
+    notice.textContent = '连接中，正在确认本轮状态';
   } finally {
     busy = false;
     if (queued) {
@@ -127,13 +153,29 @@ function tick() {
     Math.max(0, Math.ceil((Date.parse(end) - now) / 1000));
   if ($('clockGame') && state.stop) {
     const seconds = remaining(state.stop);
+    const left = seconds > 1380 ? seconds - 1380 : seconds;
     $('clockGame').textContent =
-      '距锁定 ' + Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+      (seconds > 1380 ? '距开放 ' : '游戏剩余 ') +
+      Math.floor(left / 60) +
+      ':' +
+      String(left % 60).padStart(2, '0');
+    $('warning').textContent =
+      seconds <= 120 && seconds ? '请确认当前盟友，28:00 自动锁定' : '';
+    for (const el of game.querySelectorAll('[data-until]'))
+      el.textContent = ' · ' + remaining(el.dataset.until) + ' 秒';
+    for (const el of game.querySelectorAll('[data-required]'))
+      if (seconds < Number(el.dataset.required)) {
+        el.textContent = '剩余时间不足';
+        el.disabled = true;
+      }
   }
   const r = state.round;
   if (!$('timer') || !r) return;
-  const left = remaining(r.watch ? r.switchAt : r.until);
-  $('timer').textContent = (r.watch ? '看题 ' : '作答 ') + left + ' 秒';
+  const left = remaining(r.countdown || (r.watch ? r.switchAt : r.until));
+  $('timer').textContent =
+    (r.countdown ? '同步倒数 ' : r.watch ? '看题 ' : '本轮剩余 ') +
+    left +
+    ' 秒';
   if (!left || !remaining(r.until)) {
     $('task').hidden = true;
     if (!busy) sync();
@@ -169,140 +211,297 @@ function field(root, label, value = '') {
   el.value = value;
   return el;
 }
-function launch(kind, demo) {
-  const item = Number($('number')?.value || selected);
-  const solo = ['spot', 'cards'].includes(kind);
-  if (!demo && solo && (!Number.isInteger(item) || item < 1 || item > 600)) {
-    notice.textContent = '请先选择或输入本局已发放的情报编号。';
-    return;
-  }
+const labels = ['', '🎁 礼物', '🔔 铃铛', '🍭 糖果杖', '⭐ 星星'];
+const rules = {
+  split: '大声报出位置和数字，由发起人拼出完整密码，只能提交一次。',
+  order: '口头商量图案顺序。每个人都按约定顺序点击四张卡，再各自提交。',
+  spot: '先看图，再点出三处变化。点已标记的位置可取消。',
+  cards: '记住六张牌的位置。翻面后选出最强的五张。',
+};
+const tabs = { home: '主页', team: '联盟', intel: '情报' };
+const requests = {
+  pending: '待回应',
+  voting: '等待全员同意',
+  expired: '邀请已过期',
+  joined: '联盟已成立',
+  withdrawn: '已撤回',
+  rejected: '已婉拒',
+  changed: '成员已变动，请重新邀请',
+};
+const activeRound = (r) => ['waiting', 'playing'].includes(r?.state);
+let page = 'home',
+  kind,
+  ignored,
+  answer = [],
+  turn,
+  guard,
+  owner;
+const storeKey = (name) =>
+  'trial:' + state.session + ':' + state.n + ':' + name;
+function navigate(to, choice) {
+  notice.textContent = '';
+  page = to;
+  kind = choice;
+  sessionStorage.setItem(
+    storeKey('page'),
+    JSON.stringify([page, kind, selected]),
+  );
+  if (state.round && !activeRound(state.round))
+    sessionStorage.setItem(storeKey('closed'), state.round.id);
+  render(state);
+  scrollTo(0, 0);
+}
+function quit(r) {
   if (
-    !demo &&
-    !confirm(
-      solo
-        ? '验证 #' +
-            item +
-            ' · ' +
-            names[kind] +
-            '。开始即扣 1 分，无论成功或失败。确认开始？'
-        : '发起正式挑战，等待全员准备？',
+    confirm(
+      r.demo
+        ? '退出本次示范？'
+        : r.item
+          ? '结束验证？已扣的 1 分不会退回。'
+          : '确认结束全队本轮挑战？',
     )
   )
-    return;
-  if (
-    !pending ||
-    pending.kind !== kind ||
-    pending.item !== item ||
-    pending.demo !== demo
-  )
-    pending = { kind, demo, item, nonce: crypto.randomUUID() };
-  sync('open', pending);
+    sync('quit', { id: r.id });
 }
-function choices(box, kind) {
-  add(
+window.addEventListener('popstate', () => {
+  if (activeRound(state?.round)) {
+    history.pushState(null, '', location.href);
+    quit(state.round);
+  } else if (state) navigate('home');
+});
+function launch(k, demo) {
+  const item = Number(selected);
+  if (!demo && ['spot', 'cards'].includes(k)) {
+    if (!Number.isInteger(item) || item < 1 || item > 600) {
+      notice.textContent = '这个编号目前无法验证';
+      return;
+    }
+    const modal = add(document.body, 'dialog');
+    add(modal, 'h3', '#' + item + ' · ' + names[k]);
+    add(
+      modal,
+      'p',
+      '剩余验证 ' +
+        (state.rules.checks - (state.debits?.length || 0)) +
+        ' 次。开始即扣 1 分，无论成功或失败。',
+    );
+    button(modal, '开始验证（−1分）', () => {
+      modal.close();
+      send();
+    });
+    button(modal, '返回', () => modal.close(), true);
+    modal.onclose = () => modal.remove();
+    modal.showModal();
+  } else if (demo || confirm('准备正式挑战？全员准备后开始倒数。')) send();
+  function send() {
+    if (
+      !pending ||
+      pending.kind !== k ||
+      pending.item !== item ||
+      pending.demo !== demo
+    )
+      pending = { kind: k, demo, item, nonce: crypto.randomUUID() };
+    sync('open', pending);
+  }
+}
+function choices(box, k) {
+  if (!state.rules.games.includes(k)) return;
+  const seconds = state.rules[k] || state.rules.watch + state.rules.answer;
+  const btn = button(
     box,
-    'h4',
-    names[kind] +
-      ' · ' +
-      {
-        split: '30 秒，由发起人提交',
-        order: '20 秒，全员排成相同顺序',
-        spot: '看 10 秒，点出三处变化',
-        cards: '看 10 秒，选择最强五张',
-      }[kind],
+    names[k] + ' · ' + seconds + ' 秒\n' + rules[k],
+    () => navigate(page, k),
+    true,
   );
-  button(box, '试玩示范', () => launch(kind, true), true);
-  button(box, '跳过示范，正式开始', () => launch(kind, false));
+  btn.className = 'game-card secondary';
+}
+function instructions(k) {
+  const box = section(names[k]);
+  add(box, 'p', rules[k]);
+  if (page === 'intel')
+    add(
+      box,
+      'p',
+      '看题 ' + state.rules.watch + ' 秒 · 作答 ' + state.rules.answer + ' 秒',
+    );
+  if (k === 'order') add(box, 'p', '示范建议顺序：铃铛 → 糖果杖 → 星星 → 礼物');
+  if (k === 'split')
+    add(box, 'p', '例如两人示范中，一人负责第 1、3 格，另一人负责第 2、4 格。');
+  button(box, '试玩示范', () => launch(k, true));
+  const official = button(
+    box,
+    page === 'intel' ? '跳过示范，确认费用' : '跳过示范，准备正式挑战',
+    () => launch(k, false),
+    true,
+  );
+  official.dataset.required =
+    3 + (state.rules[k] || state.rules.watch + state.rules.answer);
+  if (page === 'intel' && state.debits?.length >= state.rules.checks) {
+    official.disabled = true;
+    add(box, 'p', '验证次数已用完');
+  }
+  if (page === 'team') {
+    for (const [n, , busy, starts, wins] of state.teamInfo) {
+      if (busy || starts >= state.rules.starts || wins >= state.rules.wins) {
+        official.disabled = true;
+        add(box, 'p', '#' + n + (busy ? ' 暂时忙碌' : ' 已达到上限'));
+      }
+    }
+  }
+  button(box, '返回', () => navigate(page), true);
 }
 function board(root, r, review = false) {
-  const grid = add(root, 'div');
-  grid.className = 'board';
   const cards = r.kind === 'cards',
     order = r.kind === 'order';
+  const size = order ? 4 : cards ? 5 : 3;
+  const count = add(root, 'p');
+  const slots = order ? add(root, 'div') : null;
+  const grid = add(root, 'div');
+  grid.className = 'board' + (order ? ' symbols' : '');
   const cells = order
     ? r.board
     : cards
       ? r.board || [1, 2, 3, 4, 5, 6]
       : r.board.map((v, i) => icons[i][v]);
-  let picks = [];
-  const size = order ? 4 : cards ? 5 : 3;
   let submit;
-  cells.forEach((v, i) => {
-    const n = i + 1;
-    const b = button(grid, String(v), () => {
-      if (picks.includes(n)) picks = picks.filter((x) => x !== n);
-      else if (picks.length < size) picks.push(n);
-      Array.from(grid.children).forEach((cell, j) => {
-        cell.classList.toggle('chosen', picks.includes(j + 1));
-        cell.dataset.mark = picks.indexOf(j + 1) + 1;
-      });
-      submit.disabled = picks.length !== size;
+  function toggle(n) {
+    if (answer.includes(n)) answer = answer.filter((x) => x !== n);
+    else if (answer.length < size) answer.push(n);
+    update();
+  }
+  function update() {
+    if (review || r.watch) return;
+    count.textContent =
+      (r.kind === 'spot' ? '已标记 ' : '已选择 ') + answer.length + '/' + size;
+    if (order) {
+      slots.replaceChildren();
+      for (let i = 0; i < 4; i++) {
+        const v = answer[i];
+        button(
+          slots,
+          v ? labels[v] : '第 ' + (i + 1) + ' 格',
+          () => toggle(v),
+          true,
+        ).disabled = !v;
+      }
+    }
+    Array.from(grid.children).forEach((cell, j) => {
+      const n = order ? cells[j] : j + 1;
+      cell.classList.toggle('chosen', answer.includes(n));
+      cell.dataset.mark = answer.indexOf(n) + 1;
     });
+    submit.disabled = answer.length !== size;
+  }
+  cells.forEach((v, i) => {
+    const n = order ? v : i + 1;
+    const b = button(grid, order ? labels[v] : String(v), () => toggle(n));
     b.disabled = review || r.watch;
-    if (review && !order && r.solution.includes(n) !== cards)
-      b.classList.add('correct');
+    if (review && r.solution.includes(n) !== cards) b.classList.add('correct');
   });
   if (!review && !r.watch) {
     submit = button(root, '确认提交', () =>
-      sync('answer', { id: r.id, answer: picks }),
+      sync('answer', { id: r.id, answer: [...answer] }),
     );
-    submit.disabled = true;
+    submit.className = 'submit';
+    update();
   }
 }
-function challenge(r, n) {
-  const box = section(
-    (r.demo ? '示范 · ' : '') + names[r.kind] + ' · ' + states[r.state],
+function password(root, r) {
+  add(root, 'p', '共 ' + r.length + ' 格 · #' + r.leader + ' 负责提交');
+  for (const [i, v] of r.cells) add(root, 'h2', '第 ' + i + ' 格是 ' + v);
+  if (state.n !== r.leader) {
+    add(root, 'p', '请告诉队友你的数字，等待队友提交。');
+    return;
+  }
+  const row = add(root, 'div');
+  row.className = 'digits';
+  const submit = button(root, '提交密码', () =>
+    sync('answer', { id: r.id, answer: answer.join('') }),
   );
-  const data = { id: r.id };
+  submit.className = 'submit';
+  const update = () =>
+    (submit.disabled = answer.filter(Boolean).length !== r.length);
+  for (let i = 0; i < r.length; i++) {
+    const input = field(row, '第' + (i + 1) + '格', answer[i] || '');
+    input.maxLength = 1;
+    input.onfocus = () => input.select();
+    input.oninput = () => {
+      input.value = input.value.replace(/\D/g, '');
+      answer[i] = input.value;
+      if (input.value) row.children[i + 1]?.firstElementChild.focus();
+      update();
+    };
+  }
+  update();
+}
+function challenge(r, n) {
+  const box = section((r.demo ? '示范中 · ' : '') + names[r.kind]);
   if (r.state === 'waiting') {
-    add(
-      box,
-      'p',
-      '已准备 ' + (r.ready.join('、') || '暂无') + ' · 全员准备后立即计时',
-    );
-    if (!r.ready.includes(n))
-      button(box, r.demo ? '准备示范' : '确认正式参加', () =>
-        sync('ready', data),
+    add(box, 'p', r.demo ? '等待一位队友加入示范' : '全员准备后自动开始');
+    if (r.kind === 'split') add(box, 'p', '由 #' + r.leader + ' 提交');
+    if (!r.demo) {
+      for (const i of r.players)
+        add(box, 'p', '#' + i + (r.ready.includes(i) ? ' 已准备' : ' 未准备'));
+      const ready = r.ready.includes(n);
+      button(box, ready ? '撤回准备' : '确认准备', () =>
+        sync(ready ? 'unready' : 'ready', { id: r.id }),
       );
+    }
   } else if (r.state === 'playing') {
     add(box, 'strong').id = 'timer';
     const task = add(box, 'div');
     task.id = 'task';
-    if (r.submitted) add(task, 'p', '已提交，等待其他成员');
-    else if (r.kind === 'split') {
-      add(task, 'h2', '第 ' + r.position + ' 段 · ' + r.fragment);
-      add(task, 'p', '按段号口头拼接，由 #' + r.leader + ' 一次提交。');
-      if (n === r.leader) {
-        const input = field(task, '完整密码');
-        button(task, '提交密码', () =>
-          sync('answer', { ...data, answer: input.value.trim() }),
-        );
-      }
-    } else {
+    if (r.countdown) add(task, 'p', rules[r.kind]);
+    else if (r.submitted) add(task, 'p', '已提交，等待队友');
+    else if (r.kind === 'split') password(task, r);
+    else {
       add(
         task,
         'p',
         r.kind === 'spot'
           ? r.watch
-            ? '记住这幅图'
-            : '点选三个发生变化的格子，再点可取消'
+            ? '先记住这张图'
+            : '找出 3 处不同'
           : r.kind === 'order'
-            ? '商量顺序后依次点选四个图案'
-            : '记住各位置，翻面后选五张。强 → 弱：同花顺、四条、葫芦、同花、顺子、三条、两对、一对、高牌。',
+            ? r.demo
+              ? '铃铛 → 糖果杖 → 星星 → 礼物'
+              : '按约定顺序点选，点已放入的卡可撤回'
+            : '强 → 弱：同花顺、四条、葫芦、同花、顺子、三条、两对、一对、高牌。',
       );
       board(task, r);
     }
+    if (r.kind === 'order')
+      add(box, 'p', '已提交：' + (r.sent.join('、') || '暂无'));
   } else {
-    if (r.demo && r.board) {
-      board(box, r, true);
+    const solo = ['spot', 'cards'].includes(r.kind);
+    const won = r.state === 'won';
+    const why = {
+      changed: '联盟成员已变动，本轮已结束',
+      short: '剩余时间不足',
+      lost: r.kind === 'split' ? '密码不符' : '顺序不一致',
+      expired: r.kind === 'order' ? '有成员未在时限内提交' : '时间到',
+    };
+    add(
+      box,
+      'h2',
+      won
+        ? solo
+          ? '验证成功'
+          : r.kind === 'order'
+            ? '全员顺序一致'
+            : '联盟挑战成功'
+        : why[r.state] || states[r.state],
+    );
+    if (r.demo) {
       if (r.kind === 'order')
-        for (const [id, list] of Object.entries(r.answers))
+        for (const [id, list] of Object.entries(r.answers || {}))
           add(
             box,
             'p',
-            '#' + id + ' ' + list.map((i) => r.board[i - 1]).join(' '),
+            '#' + id + ' ' + list.map((i) => labels[i]).join(' → '),
           );
-      else
+      else if (r.board) {
+        board(box, r, true);
         add(
           box,
           'p',
@@ -310,108 +509,333 @@ function challenge(r, n) {
             ? '绿色标出最佳五张，三张 A 加一对 K 组成葫芦。'
             : '绿色圈出三处变化。',
         );
+      } else if (r.solution) {
+        add(box, 'p', '完整密码 ' + r.solution);
+        r.players.forEach((n, i) =>
+          add(
+            box,
+            'p',
+            '#' +
+              n +
+              ' · ' +
+              [...r.solution]
+                .map((v, j) =>
+                  j % r.players.length === i ? '第' + (j + 1) + '格 ' + v : '',
+                )
+                .filter(Boolean)
+                .join('，'),
+          ),
+        );
+      }
+      if (state.active) {
+        button(box, '再玩一次', () => launch(r.kind, true), true);
+        button(box, '正式开始', () => launch(r.kind, false));
+      }
+    } else if (solo) {
+      selected = r.item;
+      const result = state.debits.find(
+        (d) => d[0] === r.item && d[3] === 'won',
+      );
+      add(
+        box,
+        'p',
+        won
+          ? '仅你可见：' + result[1] + ' ' + (result[4] ? '真实' : '错误')
+          : '未通过，本轮已扣 1 分',
+      );
+      add(
+        box,
+        'p',
+        '剩余验证 ' + (state.rules.checks - state.debits.length) + ' 次',
+      );
+    } else if (won) {
+      add(
+        box,
+        'p',
+        '#' + r.item + ' ' + state.intel.find((i) => i[0] === r.item)[1],
+      );
+      button(box, '查看我的情报', () => navigate('intel'));
     }
-    if (r.demo && r.solution && r.kind === 'split')
-      add(box, 'p', '按段号拼接：' + r.solution);
-    if (r.demo && state.active) {
-      button(box, '再玩一次', () => launch(r.kind, true), true);
-      button(box, '正式开始', () => launch(r.kind, false));
-    }
+    button(
+      box,
+      solo ? '返回情报' : '返回联盟',
+      () => navigate(solo ? 'intel' : 'team'),
+      true,
+    );
     return;
   }
-  button(box, '放弃本轮', () => sync('quit', data), true);
+  button(box, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
+}
+function teamPage(s) {
+  const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
+  for (const [n, resource, busy, starts, wins] of s.teamInfo)
+    add(
+      box,
+      'p',
+      '#' +
+        n +
+        ' · ' +
+        resource +
+        (busy
+          ? ' · 暂时忙碌'
+          : starts >= state.rules.starts || wins >= state.rules.wins
+            ? ' · 已达上限'
+            : ''),
+    );
+  if (!s.active) return;
+  if (s.members.length > 1) {
+    button(
+      box,
+      '退出联盟',
+      () => {
+        if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。'))
+          sync('leave');
+      },
+      true,
+    );
+    const games = section('联盟挑战');
+    add(
+      games,
+      'p',
+      '已开始 ' +
+        (s.history?.length || 0) +
+        '/' +
+        s.rules.starts +
+        ' 次 · 最多成功 ' +
+        s.rules.wins +
+        ' 次',
+    );
+    for (const k of ['split', 'order']) choices(games, k);
+  }
+  const invite = section('邀请队友');
+  const input = field(
+    invite,
+    '对方编号',
+    sessionStorage.getItem(storeKey('invite')) || '',
+  );
+  input.oninput = () => sessionStorage.setItem(storeKey('invite'), input.value);
+  button(invite, '发送邀请', () => sync('invite', { n: Number(input.value) }));
+  for (const q of s.requests || []) {
+    const line = add(
+      invite,
+      'p',
+      '#' + q.sender + ' → #' + q.to + ' · ' + requests[q.status],
+    );
+    const action = (label, op) =>
+      button(line, label, () => sync(op, { id: q.id }), true);
+    if (['pending', 'voting'].includes(q.status)) {
+      add(line, 'span').dataset.until = q.until;
+      if (q.sender === s.n) action('撤回', 'withdraw');
+      if (q.status === 'voting') {
+        add(line, 'span', ' · ' + q.count + '/' + q.size + ' 同意');
+        if (s.n === q.to) action('撤回申请', 'withdraw');
+        else if (!q.voted) {
+          action('同意', 'approve');
+          action('拒绝', 'reject');
+        }
+      } else if (q.to === s.n) {
+        action('接受', 'accept');
+        action('婉拒', 'decline');
+      }
+    }
+  }
+}
+function intelPage(s) {
+  const box = section('我的情报');
+  const list = new Map(s.intel);
+  for (const [id, clue, , result] of s.debits || [])
+    if (result === 'won') list.set(id, clue);
+  function select(id) {
+    if (!Number.isInteger(id) || id < 1 || id > 600) {
+      notice.textContent = '这个编号目前无法验证';
+      return;
+    }
+    selected = id;
+    localStorage.setItem(storeKey('read' + id), '1');
+    navigate('intel');
+  }
+  for (const [id, clue] of list) {
+    const won = s.debits?.some((d) => d[0] === id && d[3] === 'won');
+    button(
+      box,
+      '#' +
+        id +
+        ' ' +
+        clue +
+        ' · ' +
+        (won ? '查看结果' : unread(id) ? '新获得' : '未经验证'),
+      () => select(id),
+      true,
+    );
+  }
+  if (s.active) {
+    const input = field(box, '输入情报编号');
+    button(box, '打开编号', () => select(Number(input.value)));
+  }
+  if (selected) {
+    const detail = section(
+      '#' + selected + ' ' + (list.get(selected) || '转述情报'),
+    );
+    const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
+    if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
+    else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
+  }
+  const log = section('累计验证扣分 · ' + (s.debits?.length || 0) + ' 分');
+  for (const [id, , k, result] of s.debits || [])
+    add(log, 'p', '−1 · #' + id + ' ' + names[k] + ' ' + states[result]);
+}
+function unread(id) {
+  return id !== state.n && !localStorage.getItem(storeKey('read' + id));
 }
 function render(s) {
-  selected = $('number')?.value || selected || s.intel[0][0];
-  const inviteValue = $('inviteNumber')?.value;
+  if (owner !== key) {
+    owner = key;
+    [page, kind, selected] = JSON.parse(
+      sessionStorage.getItem(storeKey('page')) || '["home",null,null]',
+    );
+  }
+  const r = s.round;
+  if (turn !== r?.id) {
+    answer = [];
+    turn = r?.id;
+  }
+  const show =
+    r &&
+    (activeRound(r) || sessionStorage.getItem(storeKey('closed')) !== r.id);
+  document.querySelector('.play header').hidden = true;
   game.replaceChildren();
-  const home = section(s.title + ' · 玩家 #' + s.n);
-  add(home, 'p', '资源 · ' + s.resource + '　秘密愿望 · ' + s.wish);
-  add(home, 'strong').id = 'clockGame';
-  if (!s.active)
-    add(
-      home,
-      'p',
+  if (
+    !show &&
+    s.active &&
+    page !== 'team' &&
+    s.requests?.some(
+      (q) =>
+        q.status === 'joined' && q.to !== undefined && s.members.includes(q.to),
+    ) &&
+    sessionStorage.getItem(storeKey('members')) !== s.members.join(',')
+  ) {
+    const prompt = section('联盟已成立');
+    const close = () =>
+      sessionStorage.setItem(storeKey('members'), s.members.join(','));
+    button(prompt, '查看挑战', () => {
+      close();
+      navigate('team');
+    });
+    button(
+      prompt,
+      '稍后',
+      () => {
+        close();
+        prompt.remove();
+      },
+      true,
+    );
+  }
+  const bar = add(
+    game,
+    'div',
+    '#' + String(s.n).padStart(3, '0') + ' · ' + s.title,
+  );
+  bar.className = 'gamebar';
+  add(bar, 'strong').id = 'clockGame';
+  add(bar, 'div').id = 'warning';
+  if (show) {
+    if (!guard && activeRound(r)) {
+      history.pushState(null, '', location.href);
+      guard = true;
+    }
+    challenge(r, s.n);
+    tick();
+    return;
+  }
+  guard = false;
+  if (s.practice && (ignored !== s.practice.id || page === 'team')) {
+    const demo = section(
+      '#' + s.practice.leader + ' 邀请你示范 · ' + names[s.practice.kind],
+    );
+    button(demo, '加入示范', () => sync('ready', { id: s.practice.id }));
+    button(
+      demo,
+      '稍后',
+      () => {
+        ignored = s.practice.id;
+        navigate('home');
+      },
+      true,
+    );
+  }
+  if (!s.active) {
+    const waiting = section(
       !s.stop
         ? '等待主持人开场'
         : Date.parse(s.now) >= Date.parse(s.stop)
-          ? '已锁定'
-          : '规则说明中，第 5 分钟开放',
+          ? '游戏已结束'
+          : '规则说明',
     );
-  const running = ['waiting', 'playing'].includes(s.round?.state);
-  if (s.round) challenge(s.round, s.n);
-  const team = section('我的联盟 · ' + s.members.join('、'));
-  if (s.active) {
-    if (s.invite) add(team, 'p', '收到来自 #' + s.from + ' 所在联盟的邀请');
-    if (s.members.length > 1)
+    add(
+      waiting,
+      'p',
+      !s.stop
+        ? '请核对身份，编号有误请联系主持人。'
+        : Date.parse(s.now) >= Date.parse(s.stop)
+          ? '累计验证扣分 ' + (s.debits?.length || 0) + ' 分'
+          : '第 5 分钟开放联盟及个人验证。',
+    );
+  }
+  if (kind && s.active) instructions(kind);
+  else if (page === 'team') teamPage(s);
+  else if (page === 'intel') intelPage(s);
+  else {
+    const home = section('我的身份');
+    add(home, 'p', '资源 · ' + s.resource);
+    add(home, 'p', '初始情报 · ' + s.intel.find((i) => i[0] === s.n)[1]);
+    const wish = button(
+      home,
+      '查看秘密愿望',
+      () => {
+        wish.textContent = s.wish;
+        setTimeout(() => (wish.textContent = '查看秘密愿望'), 5000);
+      },
+      true,
+    );
+    if (s.active) {
+      const team = section(
+        s.members.length > 1
+          ? '当前盟友 · ' + s.members.join('、')
+          : '自由博弈',
+      );
+      if (s.requests?.some((q) => ['pending', 'voting'].includes(q.status)))
+        button(team, '查看邀请与申请', () => navigate('team'));
       button(
         team,
-        '退出联盟',
-        () => {
-          if (confirm('退出将取消本盟进行中的挑战，已用次数保留。'))
-            sync('leave');
-        },
+        s.members.length > 1 ? '查看挑战' : '邀请队友',
+        () => navigate('team'),
         true,
       );
-    else if (s.invite)
-      button(team, '接受邀请', () => sync('accept', { team: s.invite }));
-    if (!running) {
-      const input = field(team, '邀请玩家编号', inviteValue);
-      input.id = 'inviteNumber';
-      button(team, '发送邀请', () =>
-        sync('invite', { n: Number(input.value) }),
-      );
-      if (s.members.length > 1)
-        for (const k of ['split', 'order']) choices(team, k);
     }
-  }
-  const intel = section('我的情报');
-  for (const [id, clue] of s.intel) {
-    const line = add(intel, 'p', '#' + id + ' ' + clue);
-    if (s.active && !running)
-      button(
-        line,
-        '选中',
-        () => {
-          $('number').value = id;
-          selected = id;
-          $('number').scrollIntoView({ block: 'center' });
-        },
-        true,
+    if (s.intel.some(([id]) => id !== s.n && unread(id)))
+      button(home, '查看新获得的情报', () => navigate('intel'));
+    for (const [k, result] of s.history || [])
+      add(
+        home,
+        'p',
+        names[k] + ' · ' + { changed: '成员变动', ...states }[result],
       );
-  }
-  if (s.active && !running) {
-    field(intel, '验证编号（也可输入他人转述的编号）', selected).id = 'number';
-    for (const k of ['spot', 'cards']) choices(intel, k);
-  }
-  const log = section('验证扣分 · −' + (s.debits?.length || 0) + ' 分');
-  for (const [id, clue, k, result, truth] of s.debits || [])
-    add(
-      log,
-      'p',
-      '−1 · #' +
-        id +
-        ' ' +
-        names[k] +
-        ' ' +
-        states[result] +
-        (truth === null ? '' : ' · ' + clue + ' ' + (truth ? '真实' : '错误')),
+    button(
+      home,
+      '退出本机',
+      () => {
+        if (confirm('退出后需重新领取入场码，确认退出？')) {
+          localStorage.removeItem('pact');
+          location.reload();
+        }
+      },
+      true,
     );
-  add(
-    log,
-    'h3',
-    '联盟挑战 · ' + (s.history?.length || 0) + '/4 次，最多成功 3 次',
-  );
-  for (const [k, result] of s.history || [])
-    add(log, 'p', names[k] + ' · ' + states[result]);
-  button(
-    log,
-    '退出本机',
-    () => {
-      localStorage.removeItem('pact');
-      location.reload();
-    },
-    true,
-  );
+  }
+  const nav = add(game, 'nav');
+  for (const [to, title] of Object.entries(tabs))
+    button(nav, title, () => navigate(to), page !== to);
+  tick();
 }
 if (key && !ticket.value) sync();

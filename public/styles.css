@@ -42,3 +42,25 @@ button:disabled { opacity: .6; cursor: wait; }
 .board button.chosen { border-color: #ffb450; background: #ffd698; }
 .board button.chosen::after { content: attr(data-mark); position: absolute; right: 1px; top: 1px; background: #963a32; color: white; font-size: .85rem; border-radius: 50%; width: 1.3rem; }
 .board button.correct { outline: 3px solid #68e4aa; border-radius: 40%; }
+.play main { padding-bottom: 6rem; margin-top: 0; }
+.play header { padding-top: 5vh; }
+.gamebar, .play nav, .play .submit, .play #notice:not(:empty) { position: sticky; z-index: 2; background: #10211f; padding: .8rem 0; top: 0; }
+.gamebar strong { display: block; color: #e6bd84; font-size: 1.2rem; }
+.play nav { position: fixed; top: auto; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; padding-bottom: max(.7rem,env(safe-area-inset-bottom)); }
+.play nav button { width: min(30%,12rem); }
+.play .submit { top: auto; bottom: 1rem; width: 100%; background: #e6bd84; }
+.play #notice:not(:empty) { z-index: 3; cursor: pointer; }
+.game-card { white-space: pre-line; text-align: left; width: 100%; line-height: 1.7; }
+.digits { display: flex; flex-wrap: wrap; gap: .45rem; }
+.digits label { width: 3.4rem; }
+.digits input { text-align: center; font-size: 1.4rem; }
+.symbols { grid-template-columns: repeat(2,1fr); }
+.symbols button { font-size: 1.1rem; }
+.play dialog { max-width: min(80vw,24rem); border: 1px solid #81968e; border-radius: 1rem; background: #182d2a; }
+.play dialog::backdrop { background: #0009; }
+.play button { overflow-wrap: anywhere; }
+#settings [type=checkbox] { display: inline-block; width: 1.25rem; min-height: 1.25rem; vertical-align: middle; }
+#limits { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+#monitor select { min-height: 44px; font: inherit; }
+#monitor summary, #config summary { padding: .8rem 0; cursor: pointer; color: #e6bd84; }
+#console .session { position: sticky; top: 0; background: #182d2a; z-index: 1; padding: .5rem 0; }
