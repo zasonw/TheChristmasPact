@@ -64,3 +64,7 @@ button:disabled { opacity: .6; cursor: wait; }
 #monitor select { min-height: 44px; font: inherit; }
 #monitor summary, #config summary { padding: .8rem 0; cursor: pointer; color: #e6bd84; }
 #console .session { position: sticky; top: 0; background: #182d2a; z-index: 1; padding: .5rem 0; }
+#assignments { border-block: 1px solid #58716b; padding: 1rem 0; margin-top: 1rem; }
+#assignments select { display: block; width: 100%; margin-top: .4rem; }
+#assignments p { overflow-wrap: anywhere; }
+#assignments .secondary { display: block; margin-top: .3rem; }

@@ -101,8 +101,8 @@ async function sync(op = 'status', data) {
       notice.textContent = s.error;
       game.replaceChildren();
       $('login').hidden = false;
+      if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
       state = previous = key = selected = queued = null;
-      localStorage.removeItem('pact');
       $('resume').hidden = true;
       return;
     }
@@ -478,7 +478,12 @@ function challenge(r, n) {
     const why = {
       changed: '联盟成员已变动，本轮已结束',
       short: '剩余时间不足',
-      lost: r.kind === 'split' ? '密码不符' : '顺序不一致',
+      lost: {
+        split: '密码不符',
+        order: '顺序不一致',
+        spot: '没有找对全部三处变化',
+        cards: '未选出最强五张牌',
+      }[r.kind],
       expired: r.kind === 'order' ? '有成员未在时限内提交' : '时间到',
     };
     add(
@@ -685,7 +690,10 @@ function intelPage(s) {
     add(log, 'p', '−1 · #' + id + ' ' + names[k] + ' ' + states[result]);
 }
 function unread(id) {
-  return id !== state.n && !localStorage.getItem(storeKey('read' + id));
+  return (
+    id !== (state.initial ?? state.n) &&
+    !localStorage.getItem(storeKey('read' + id))
+  );
 }
 function render(s) {
   if (owner !== key) {
@@ -787,8 +795,14 @@ function render(s) {
   else if (page === 'intel') intelPage(s);
   else {
     const home = section('我的身份');
+    if (s.role) add(home, 'p', '角色 · ' + s.role);
     add(home, 'p', '资源 · ' + s.resource);
-    add(home, 'p', '初始情报 · ' + s.intel.find((i) => i[0] === s.n)[1]);
+    add(
+      home,
+      'p',
+      '初始情报 · ' +
+        (s.intel.find((i) => i[0] === (s.initial ?? s.n))?.[1] ?? '等待分配'),
+    );
     const wish = button(
       home,
       '查看秘密愿望',
@@ -813,7 +827,7 @@ function render(s) {
         true,
       );
     }
-    if (s.intel.some(([id]) => id !== s.n && unread(id)))
+    if (s.intel.some(([id]) => unread(id)))
       button(home, '查看新获得的情报', () => navigate('intel'));
     for (const [k, result] of s.history || [])
       add(
@@ -826,7 +840,8 @@ function render(s) {
       '退出本机',
       () => {
         if (confirm('退出后需重新领取入场码，确认退出？')) {
-          localStorage.removeItem('pact');
+          if (localStorage.getItem('pact') === key)
+            localStorage.removeItem('pact');
           location.reload();
         }
       },

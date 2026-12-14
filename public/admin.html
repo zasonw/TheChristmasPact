@@ -43,7 +43,7 @@
             <button>保存人数</button>
           </form>
           <button id="refresh-roster" type="button" class="secondary">刷新名单</button>
-          <h3>固定名单试玩</h3><p>仅限开场前。分配身份后本场人数固定。请私下发送一次性游戏链接。</p>
+          <h3>游戏身份与试玩</h3><p>开场前先分配身份。分配后可在身份管理中追加玩家，不能缩减名单。请私下发送一次性游戏链接。</p>
           <details id="config"><summary>试玩设置 · 开场后冻结</summary>
             <form id="settings">
             <fieldset><legend>开放游戏</legend>
@@ -56,6 +56,8 @@
           </details>
           <button id="setup">分配测试身份</button> <button id="audit" class="secondary">查看入场码与扣分</button>
           <div id="monitor" hidden>
+            <button id="directory" type="button">身份管理</button>
+            <div id="assignments" hidden></div>
             <h3>总览</h3><p id="overview"></p>
             <details><summary>联盟与挑战 · 只读</summary>
               <label>玩家编号或轮次<input id="search"></label>
