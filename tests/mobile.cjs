@@ -45,24 +45,41 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
           url = new URL(req.url());
         if (url.host === 'localhost')
           return route.fulfill({ path: 'public' + url.pathname, headers });
-        let { ticket, key_id, op, data } = req.postDataJSON() || {};
+        let { ticket, key_id, station_key, op, data } =
+          req.postDataJSON() || {};
         if (i === 0 && op === 'answer' && data.answer === '7249' && !dropped) {
           dropped = true;
           return route.abort();
         }
-        const v = ticket
-          ? await sql('select pact_enter($1) v', ticket)
-          : await sql(
-              'select pact_play($1,$2,$3) v',
-              key_id,
+        const v = station_key
+          ? await sql(
+              'select pact_station($1,$2,$3) v',
+              station_key,
               op,
               JSON.stringify(data),
-            );
+            )
+          : ticket
+            ? await sql('select pact_enter($1) v', ticket)
+            : await sql(
+                'select pact_play($1,$2,$3) v',
+                key_id,
+                op,
+                JSON.stringify(data),
+              );
         await route.fulfill({
           json: v,
           headers: { 'access-control-allow-origin': '*' },
         });
       });
+      if (i === 'station') {
+        const token = await sql('select pact_start_station($1) v', id);
+        await page.addInitScript(
+          (value) => sessionStorage.setItem('verificationStation', value),
+          token,
+        );
+        await page.goto('http://localhost/station.html');
+        return page;
+      }
       await page.goto('http://localhost/index.html#' + users[i].code);
       if (i === 0) await page.locator('#ticket').press('Enter');
       else await page.click('#enter');
@@ -212,6 +229,52 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       throw Error('ledger mismatch');
     if (await b.getByText(/仅你可见/).count()) throw Error('truth leaked');
 
+    const desk = await phone('station');
+    await click(b, '情报');
+    await b
+      .getByText(/未经验证/)
+      .first()
+      .click();
+    await b.getByText(/获取配对码/).click();
+    const code = (
+      await b.locator('h2').filter({ hasText: '配对码' }).innerText()
+    ).split(' ')[1];
+    await desk.locator('input').fill(code);
+    await click(desk, '确认配对');
+    await click(desk, '扑克牌记忆');
+    await click(desk, '试玩示范 · 免费');
+    await click(desk, '翻面练习');
+    for (let i = 0; i < 5; i++)
+      await desk.locator('.board button').nth(i).click();
+    await desk.getByRole('button', { name: /确认提交/ }).click();
+    await click(desk, '换个游戏');
+    await click(desk, '图片找不同');
+    await click(desk, '试玩示范 · 免费');
+    await click(desk, '查看第二幅图');
+    await desk.locator('.hint').click();
+    await desk.getByRole('button', { name: /确认提交/ }).click();
+    await click(desk, '准备正式验证');
+    if (await sql('select count(*)::int v from pact_admin.debits where n=2'))
+      throw Error('charged for demo');
+    await click(desk, '开始验证（−1分）');
+    await desk.getByText('准备开始').waitFor();
+    await b.getByText(/请在主持人的验证台完成挑战/).waitFor();
+    await desk.click('#help');
+    await db.exec(
+      "update pact_admin.rounds set deadline=now()-interval '1 second' where state='playing'",
+    );
+    await desk.getByText('时间到，验证失败').waitFor();
+    await b.getByText('时间到，验证失败').waitFor();
+    if (await desk.locator('.board').count())
+      throw Error('board remained active');
+    if (
+      (await sql('select count(*)::int v from pact_admin.debits where n=2')) !==
+      1
+    )
+      throw Error('incorrect station charge');
+    await click(desk, '结束 · 下一位');
+    await desk.getByText('确认配对').waitFor();
+    console.log('station timeout PASS');
     console.log(
       'mobile PASS, width',
       await page.evaluate(() => document.body.scrollWidth),
