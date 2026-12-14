@@ -49,12 +49,19 @@ $('resume').onclick = () => {
   history.replaceState(null, '', location.pathname);
   sync();
 };
-$('enter').onclick = async () => {
+$('login').onsubmit = async (event) => {
+  event.preventDefault();
   if (busy) return;
-  busy = true;
+  const ticketCode = ticket.value.split('#').pop().trim();
+  if (!ticketCode) {
+    ticket.focus();
+    return notice.textContent = '请输入入场码。';
+  }
+  busy = $('enter').disabled = $('resume').disabled = true;
+  notice.textContent = '正在加入游戏…';
   try {
     const token = await request('/rest/v1/rpc/pact_enter', {
-      ticket: ticket.value.trim().split('#').pop(),
+      ticket: ticketCode,
     });
     if (!token) throw Error();
     notice.textContent = '';
@@ -66,7 +73,7 @@ $('enter').onclick = async () => {
     notice.textContent = '兑换失败，请核对入场码或向主持人申请重发。';
     return;
   } finally {
-    busy = false;
+    busy = $('enter').disabled = $('resume').disabled = false;
   }
   sync();
 };
@@ -82,9 +89,8 @@ async function sync(op = 'status', data) {
   clearTimeout(timer);
   try {
     if (op !== 'status') {
-      if (op === 'answer')
-        sessionStorage.setItem(storeKey('retry'), JSON.stringify(data));
       if (op === 'answer') {
+        sessionStorage.setItem(storeKey('retry'), JSON.stringify(data));
         notice.textContent = '正在确认';
         const submit = game.querySelector('.submit');
         if (submit) submit.disabled = true;
@@ -573,42 +579,20 @@ function challenge(r, n) {
 }
 function teamPage(s) {
   const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
-  for (const [n, resource, busy, starts, wins] of s.teamInfo)
-    add(
-      box,
-      'p',
-      code(n) +
-        ' · ' +
-        resource +
-        (busy
-          ? ' · 暂时忙碌'
-          : starts >= state.rules.starts || wins >= state.rules.wins
-            ? ' · 已达上限'
-            : ''),
-    );
+  const { starts, wins } = s.rules;
+  for (const [n, resource, busy, played, won] of s.teamInfo) {
+    const limit = played >= starts || won >= wins;
+    const status = busy ? ' · 暂时忙碌' : limit ? ' · 已达上限' : '';
+    add(box, 'p', `${code(n)} · ${resource}${status}`);
+  }
   if (!s.active) return;
   if (s.members.length > 1) {
-    button(
-      box,
-      '退出联盟',
-      () => {
-        if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。'))
-          sync('leave');
-      },
-      true,
-    );
+    button(box, '退出联盟', () => {
+      if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。')) sync('leave');
+    }, true);
     const games = section('联盟挑战');
-    add(
-      games,
-      'p',
-      '已开始 ' +
-        (s.history?.length || 0) +
-        '/' +
-        s.rules.starts +
-        ' 次 · 最多成功 ' +
-        s.rules.wins +
-        ' 次',
-    );
+    const played = s.history?.length || 0;
+    add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
     for (const k of ['split', 'order']) choices(games, k);
   }
   const invite = section('邀请队友');
@@ -717,7 +701,6 @@ function render(s) {
   const show =
     r &&
     (activeRound(r) || sessionStorage.getItem(storeKey('closed')) !== r.id);
-  document.querySelector('.play header').hidden = true;
   game.replaceChildren();
   if (
     !show &&
@@ -776,22 +759,13 @@ function render(s) {
     );
   }
   if (!s.active) {
-    const waiting = section(
-      !s.stop
-        ? '等待主持人开场'
-        : Date.parse(s.now) >= Date.parse(s.stop)
-          ? '游戏已结束'
-          : '规则说明',
-    );
-    add(
-      waiting,
-      'p',
-      !s.stop
-        ? '请核对身份，编号有误请联系主持人。'
-        : Date.parse(s.now) >= Date.parse(s.stop)
-          ? '累计验证扣分 ' + (s.debits?.length || 0) + ' 分'
-          : '第 5 分钟开放联盟及个人验证。',
-    );
+    if (!s.stop) {
+      add(section('等待主持人开场'), 'p', '请核对身份，编号有误请联系主持人。');
+    } else if (Date.parse(s.now) >= Date.parse(s.stop)) {
+      add(section('游戏已结束'), 'p', `累计验证扣分 ${s.debits?.length || 0} 分`);
+    } else {
+      add(section('规则说明'), 'p', '第 5 分钟开放联盟及个人验证。');
+    }
   }
   if (kind && s.active) instructions(kind);
   else if (page === 'team') teamPage(s);
@@ -838,22 +812,17 @@ function render(s) {
         'p',
         names[k] + ' · ' + { changed: '成员变动', ...states }[result],
       );
-    button(
-      home,
-      '退出本机',
-      () => {
-        if (confirm('退出后需重新领取入场码，确认退出？')) {
-          if (localStorage.getItem('pact') === key)
-            localStorage.removeItem('pact');
-          location.reload();
-        }
-      },
-      true,
-    );
+    button(home, '退出本机', () => {
+      if (!confirm('退出后需重新领取入场码，确认退出？')) return;
+      if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
+      location.reload();
+    }, true);
   }
   const nav = add(game, 'nav');
-  for (const [to, title] of Object.entries(tabs))
-    button(nav, title, () => navigate(to), page !== to);
+  for (const [to, title] of Object.entries(tabs)) {
+    const tab = button(nav, title, () => navigate(to), page !== to);
+    if (page === to) tab.setAttribute('aria-current', 'page');
+  }
   tick();
 }
 if (key && !ticket.value) sync();

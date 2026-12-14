@@ -70,8 +70,9 @@
             </details>
             <details><summary>邀请与申请记录</summary><div id="invitations"></div></details>
             <h3>玩家与扣分明细</h3>
-            <label>按编号查找<input id="player-search" placeholder="P01"></label>
           </div>
+          <label id="lookup" hidden>按编号查找<input id="player-search" type="search" placeholder="P01 或 1，清空显示全部"></label>
+          <p id="no-match" role="status" hidden>未找到该编号，请核对后重试。</p>
           <div id="trial"></div>
           <ul id="players" class="players"></ul>
         </div>

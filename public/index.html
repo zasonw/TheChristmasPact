@@ -9,8 +9,15 @@
 </head>
 <body class="play">
   <main>
-    <header><h1>圣诞密约</h1></header>
-    <section id="login"><p>积分请打开个人积分链接。试玩请使用主持人发放的一次性入场码。</p><label>游戏入场码<input id="ticket" autocomplete="off"></label><button id="enter">加入游戏</button> <button id="resume" hidden>恢复身份</button></section>
+    <form id="login">
+      <header><h1>圣诞密约</h1></header>
+      <section>
+        <label>游戏入场码<input id="ticket" required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" placeholder="输入一次性入场码或粘贴邀请链接"></label>
+        <button id="enter">加入游戏</button>
+        <button id="resume" type="button" class="secondary" hidden>恢复身份</button>
+        <p>入场码由主持人发放。查询积分请打开个人积分链接。</p>
+      </section>
+    </form>
     <p role="status" id="notice"></p><div id="game"></div>
     <script type="module" src="./game.js"></script>
   </main>

@@ -64,7 +64,8 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
         });
       });
       await page.goto('http://localhost/index.html#' + users[i].code);
-      await page.click('#enter');
+      if (i === 0) await page.locator('#ticket').press('Enter');
+      else await page.click('#enter');
       await page.getByText('主页', { exact: true }).waitFor();
       page.on('dialog', (d) => d.accept());
       return page;

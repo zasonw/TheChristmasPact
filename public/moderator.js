@@ -28,7 +28,7 @@ let syncedAt;
 let busy = false;
 let rosterSessionId;
 
-async function loadRoster(token, body = {}) {
+async function loadRoster(token, body = {}, saved = body.target_player) {
   const id = session.id;
   const players = await request(
     '/rest/v1/rpc/pact_moderator_roster',
@@ -42,12 +42,22 @@ async function loadRoster(token, body = {}) {
 
   rosterSessionId = id;
   resizeRoster.elements.count.value = players.length || 20;
-  playerList.replaceChildren(...players.map(makePlayerRow));
+  const drafts = new Map();
+  if (saved != null) {
+    for (const row of playerList.children) {
+      const input = row.querySelector('input');
+      const n = Number(row.dataset.player);
+      if (n !== saved && input.value !== input.defaultValue) drafts.set(n, row);
+    }
+  }
+  playerList.replaceChildren(...players.map(p => drafts.get(p.number) || makePlayerRow(p)));
+  filterPlayers();
   render();
 }
 
 function makePlayerRow(player) {
   const row = document.createElement('li');
+  row.dataset.player = player.number;
   const form = document.createElement('form');
   form.className = 'roster-form';
   const label = document.createElement('label');
@@ -59,7 +69,7 @@ function makePlayerRow(player) {
     max: '9999999.99',
     step: '0.01',
     required: true,
-    value: player.points,
+    defaultValue: player.points,
   });
   label.append(points);
   const save = document.createElement('button');
@@ -78,10 +88,10 @@ function makePlayerRow(player) {
             expected_points: player.points,
           });
         } catch (error) {
-          if (error.cause === 409) await loadRoster(accessToken);
+          if (error.cause === 409) await loadRoster(accessToken, {}, player.number);
           throw error;
         }
-        message.textContent = '积分已保存。';
+        message.textContent = `玩家 ${code(player.number)} 的积分已保存。`;
       },
       (error) =>
         error.cause === 409
@@ -172,6 +182,8 @@ async function loadSession(token, body = {}) {
     playerList.replaceChildren();
     trial.replaceChildren();
     clearDirectory();
+    byId('player-search').value = '';
+    filterPlayers();
     if (session.id) {
       try {
         await loadRoster(token);
@@ -364,45 +376,18 @@ function trialAdmin(button, op, slot) {
         const average =
           done.reduce((sum, entry) => sum + entry[2], 0) / done.length;
         const summary = document.createElement('p');
-        summary.textContent =
-          (kind === 'spot' ? '找不同' : '记忆牌') +
-          ' · 成功 ' +
-          wins +
-          '/' +
-          done.length +
-          ' (' +
-          Math.round((100 * wins) / done.length) +
-          '%) · 平均 ' +
-          average.toFixed(1) +
-          ' 秒';
+        const rate = Math.round(100 * wins / done.length);
+        summary.textContent = `${gameNames[kind]} · 成功 ${wins}/${done.length} (${rate}%) · 平均 ${average.toFixed(1)} 秒`;
         trial.append(summary);
       }
       for (const row of rows) {
         const line = document.createElement('p');
         line.dataset.player = row.n;
-        line.textContent =
-          code(row.n) +
-          ' · ' +
-          holders.get(row.n) +
-          ' · ' +
-          (row.code ? ' 未入场' : row.online ? ' 在线' : ' 暂未连接') +
-          (row.team ? ' · 联盟 ' + row.team : ' · 自由玩家') +
-          ' · 挑战 ' +
-          row.starts +
-          ' 次 · 累计扣 ' +
-          row.cost +
-          ' 分 ' +
-          (row.history || [])
-            .map(
-              ([kind, state, time]) =>
-                (kind === 'spot' ? '找不同' : '记忆牌') +
-                ' ' +
-                (roundLabels[state] || state) +
-                ' ' +
-                (time ?? '…') +
-                's',
-            )
-            .join(' / ');
+        const status = row.code ? '未入场' : row.online ? '在线' : '暂未连接';
+        const team = row.team ? `联盟 ${row.team}` : '自由玩家';
+        const history = (row.history || []).map(([kind, state, time]) =>
+          `${gameNames[kind]} ${roundLabels[state] || state} ${time ?? '…'}s`);
+        line.textContent = `${code(row.n)} · ${holders.get(row.n)} · ${status} · ${team} · 挑战 ${row.starts} 次 · 累计扣 ${row.cost} 分 ${history.join(' / ')}`;
         if (row.code) {
           const input = document.createElement('input');
           input.readOnly = true;
@@ -465,9 +450,13 @@ const gameNames = {
   cards: '扑克牌记忆',
 };
 function filterPlayers() {
-  const number = parseCode(byId('player-search').value);
-  for (const row of trial.querySelectorAll('[data-player]'))
-    row.hidden = !!number && Number(row.dataset.player) !== number;
+  const search = byId('player-search').value.trim();
+  const number = parseCode(search);
+  const list = snapshot?.count && snapshot.game === session?.id ? trial : playerList;
+  const rows = list.querySelectorAll('[data-player]');
+  for (const row of rows) row.hidden = !!search && Number(row.dataset.player) !== number;
+  byId('lookup').hidden = !rows.length;
+  byId('no-match').hidden = !rows.length || !!list.querySelector('[data-player]:not([hidden])');
 }
 byId('player-search').oninput = filterPlayers;
 async function refreshMonitor(token, game) {
@@ -479,43 +468,22 @@ async function refreshMonitor(token, game) {
     );
     if (token !== accessToken || session?.id !== game) return;
     if (snapshot?.game !== game) fillConfig(data.rules);
+    const changed = !!snapshot?.count !== !!data.count;
     snapshot = { ...data, game };
+    if (changed) filterPlayers();
     previewConfig(data.rules);
     byId('monitor').hidden = !data.count;
     if (!data.count) return;
-    byId('overview').textContent =
-      '已入场 ' +
-      (data.count - data.missing.length) +
-      '/' +
-      data.count +
-      ' · 未入场 ' +
-      (data.missing.map(code).join('、') || '无') +
-      ' · 已结盟 ' +
-      data.members +
-      ' · 自由玩家 ' +
-      (data.count - data.members) +
-      ' · 可用情报 ' +
-      (data.stock - data.held) +
-      ' · 预留 ' +
-      data.held +
-      ' · 已发放 ' +
-      data.issued +
-      ' · 验证 ' +
-      data.cost +
-      ' 次';
+    const { count, missing, members, stock, held, issued, cost } = data;
+    byId('overview').textContent = [
+      `已入场 ${count - missing.length}/${count}`, `未入场 ${missing.map(code).join('、') || '无'}`,
+      `已结盟 ${members}`, `自由玩家 ${count - members}`, `可用情报 ${stock - held}`,
+      `预留 ${held}`, `已发放 ${issued}`, `验证 ${cost} 次`,
+    ].join(' · ');
     byId('invitations').replaceChildren();
     for (const [sender, n, status, count, size] of data.requests || []) {
       const line = document.createElement('p');
-      line.textContent =
-        code(sender) +
-        ' → ' +
-        code(n) +
-        ' · ' +
-        requestLabels[status] +
-        ' · ' +
-        count +
-        '/' +
-        size;
+      line.textContent = `${code(sender)} → ${code(n)} · ${requestLabels[status]} · ${count}/${size}`;
       byId('invitations').append(line);
     }
     drawProgress();
@@ -556,34 +524,17 @@ function drawProgress() {
           : solo && elapsed < snapshot.rules.watch * 1000
             ? '看题'
             : '作答';
-    line.textContent =
-      r.id.slice(0, 8) +
-      ' · ' +
-      (r.demo ? '示范 · ' : '') +
-      gameNames[r.kind] +
-      ' · ' +
-      phase +
-      ' · 成员 ' +
-      r.members.map(code).join('、') +
-      ' · 发起 ' +
-      code(r.leader) +
-      (r.state === 'waiting'
-        ? ' · 已准备 ' +
-          r.ready.length +
-          '/' +
-          r.members.length +
-          ' · 未准备 ' +
-          r.members
-            .filter((n) => !r.ready.includes(n))
-            .map(code)
-            .join('、')
-        : ' · 已提交 ' + (r.submitted.map(code).join('、') || '无')) +
-      (live
-        ? ' · 剩余 ' +
-          Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000)) +
-          ' 秒'
-        : ' · 发放 ' + r.reward + ' 人') +
-      (solo && !r.demo ? ' · 扣 1 分' : '');
+    const progress = r.state === 'waiting'
+      ? `已准备 ${r.ready.length}/${r.members.length} · 未准备 ${r.members.filter(n => !r.ready.includes(n)).map(code).join('、')}`
+      : `已提交 ${r.submitted.map(code).join('、') || '无'}`;
+    const result = live
+      ? `剩余 ${Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000))} 秒`
+      : `发放 ${r.reward} 人`;
+    line.textContent = [
+      r.id.slice(0, 8), r.demo && '示范', gameNames[r.kind], phase,
+      `成员 ${r.members.map(code).join('、')}`, `发起 ${code(r.leader)}`, progress, result,
+      solo && !r.demo && '扣 1 分',
+    ].filter(Boolean).join(' · ');
     byId('progress').append(line);
   }
 }
