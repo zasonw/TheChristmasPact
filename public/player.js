@@ -1,3 +1,4 @@
+import { code } from './codes.js';
 import { request } from './supabase.js';
 
 const entryToken = window.location.hash.slice(1);
@@ -18,7 +19,7 @@ async function refreshScore() {
       return;
     }
     title.textContent = player.title;
-    playerNumber.textContent = `玩家 ${String(player.number).padStart(3, '0')}`;
+    playerNumber.textContent = `玩家 ${code(player.number)}`;
     const formatted = formatPoints.format(player.points);
     if (points.textContent !== formatted) points.textContent = formatted;
     score.hidden = false;

@@ -1,3 +1,4 @@
+import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
 
 const login = document.querySelector('#login');
@@ -50,7 +51,7 @@ function makePlayerRow(player) {
   const form = document.createElement('form');
   form.className = 'roster-form';
   const label = document.createElement('label');
-  label.textContent = `玩家 ${String(player.number).padStart(3, '0')} 积分`;
+  label.textContent = `玩家 ${code(player.number)} 积分`;
   const points = document.createElement('input');
   Object.assign(points, {
     type: 'number',
@@ -170,6 +171,7 @@ async function loadSession(token, body = {}) {
   if (rosterSessionId !== session.id) {
     playerList.replaceChildren();
     trial.replaceChildren();
+    clearDirectory();
     if (session.id) {
       try {
         await loadRoster(token);
@@ -189,6 +191,7 @@ function signOut() {
   rosterSessionId = undefined;
   playerList.replaceChildren();
   trial.replaceChildren();
+  clearDirectory();
   moderatorConsole.hidden = true;
   login.hidden = false;
 }
@@ -325,7 +328,8 @@ setInterval(async () => {
 
 const trial = document.querySelector('#trial');
 function trialAdmin(button, op, slot) {
-  if (op === 'setup' && !confirm('确认固定当前人数并分配试玩身份？')) return;
+  if (op === 'setup' && !confirm('确认分配试玩身份？之后仅能追加玩家。'))
+    return;
   if (op === 'rotate' && !confirm('原凭证将立即失效，确认重发？')) return;
   run(
     button,
@@ -339,6 +343,16 @@ function trialAdmin(button, op, slot) {
       await refreshMonitor(accessToken, game);
       if (session?.id !== game || !accessToken) return;
       trial.replaceChildren();
+      const directory = await loadDirectory(
+        game,
+        {},
+        assignments.hidden && op !== 'setup',
+      );
+      if (!directory || session?.id !== game || !accessToken) return;
+      const profiles = new Map(directory.people.map((p) => [p.id, p.name]));
+      const holders = new Map(
+        directory.slots.map((s) => [s.n, profiles.get(s.profile) || '未登记']),
+      );
       if (!rows.length) trial.textContent = '本场未启用试玩。';
       const attempts = rows.flatMap((row) => row.history || []);
       for (const kind of ['spot', 'cards']) {
@@ -367,8 +381,10 @@ function trialAdmin(button, op, slot) {
         const line = document.createElement('p');
         line.dataset.player = row.n;
         line.textContent =
-          '#' +
-          row.n +
+          code(row.n) +
+          ' · ' +
+          holders.get(row.n) +
+          ' · ' +
           (row.code ? ' 未入场' : row.online ? ' 在线' : ' 暂未连接') +
           (row.team ? ' · 联盟 ' + row.team : ' · 自由玩家') +
           ' · 挑战 ' +
@@ -449,7 +465,7 @@ const gameNames = {
   cards: '扑克牌记忆',
 };
 function filterPlayers() {
-  const number = Number(byId('player-search').value);
+  const number = parseCode(byId('player-search').value);
   for (const row of trial.querySelectorAll('[data-player]'))
     row.hidden = !!number && Number(row.dataset.player) !== number;
 }
@@ -473,7 +489,7 @@ async function refreshMonitor(token, game) {
       '/' +
       data.count +
       ' · 未入场 ' +
-      (data.missing.join('、') || '无') +
+      (data.missing.map(code).join('、') || '无') +
       ' · 已结盟 ' +
       data.members +
       ' · 自由玩家 ' +
@@ -491,10 +507,9 @@ async function refreshMonitor(token, game) {
     for (const [sender, n, status, count, size] of data.requests || []) {
       const line = document.createElement('p');
       line.textContent =
-        '#' +
-        sender +
-        ' → #' +
-        n +
+        code(sender) +
+        ' → ' +
+        code(n) +
         ' · ' +
         requestLabels[status] +
         ' · ' +
@@ -517,7 +532,7 @@ function drawProgress() {
   for (const r of snapshot?.rounds || []) {
     if (
       search &&
-      !r.members.includes(Number(search)) &&
+      !r.members.includes(parseCode(search)) &&
       !r.id.startsWith(search)
     )
       continue;
@@ -549,17 +564,20 @@ function drawProgress() {
       ' · ' +
       phase +
       ' · 成员 ' +
-      r.members.join('、') +
-      ' · 发起 #' +
-      r.leader +
+      r.members.map(code).join('、') +
+      ' · 发起 ' +
+      code(r.leader) +
       (r.state === 'waiting'
         ? ' · 已准备 ' +
           r.ready.length +
           '/' +
           r.members.length +
           ' · 未准备 ' +
-          r.members.filter((n) => !r.ready.includes(n)).join('、')
-        : ' · 已提交 ' + (r.submitted.join('、') || '无')) +
+          r.members
+            .filter((n) => !r.ready.includes(n))
+            .map(code)
+            .join('、')
+        : ' · 已提交 ' + (r.submitted.map(code).join('、') || '无')) +
       (live
         ? ' · 剩余 ' +
           Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000)) +
@@ -631,3 +649,203 @@ settings.onsubmit = (event) => {
     () => '至少选一款游戏，成功上限不得超过挑战次数，仅开场前可修改。',
   );
 };
+
+const assignments = byId('assignments');
+function clearDirectory() {
+  assignments.replaceChildren();
+  assignments.hidden = true;
+}
+const directoryError = () =>
+  '操作未完成。请检查昵称是否重复、编号是否已登记或本场是否锁定，然后刷新身份名单。';
+function directoryRequest(game, fields = {}) {
+  return request(
+    '/rest/v1/rpc/pact_directory',
+    { game, ...fields },
+    accessToken,
+  );
+}
+async function loadDirectory(game, fields = {}, hidden = false) {
+  const token = accessToken;
+  const data = await directoryRequest(game, fields);
+  if (session?.id !== game || token !== accessToken) return;
+  if (hidden) return data;
+  assignments.hidden = false;
+  assignments.replaceChildren();
+  const add = (tag, text, parent = assignments) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  add('h3', '身份管理 · ' + data.slots.length + ' 人');
+  add(
+    'p',
+    '昵称仅主持人可见。老玩家沿用角色与资源，每场独立计分。开场后请选择资源相符的编号或追加新编号。同场换机请在入场码列表重发原编号。',
+  );
+  const names = new Map(
+    data.people.map((p) => [p.id, p.name + ' · ' + p.role]),
+  );
+  const saved = new Map(data.people.map((p) => [p.id, p.resource]));
+  const used = new Set(data.slots.map((p) => p.profile));
+  const locked =
+    session.started_at &&
+    Date.parse(session.server_now) >= Date.parse(session.lock_at);
+  if (!locked) {
+    const choose = add('label', '玩家');
+    const person = add('select', '', choose);
+    person.add(new Option('新玩家', ''));
+    for (const [id, name] of names)
+      if (!used.has(id))
+        person.add(new Option('老玩家 · ' + name + ' · ' + saved.get(id), id));
+    const entry = add('label', '新玩家昵称');
+    const nickname = add('input', '', entry);
+    nickname.maxLength = 48;
+    const roleField = add('label', '角色名称');
+    const role = add('input', '', roleField);
+    role.value = '玩家';
+    role.maxLength = 48;
+    const resources = add('label', '新玩家资源');
+    const resource = add('select', '', resources);
+    resource.add(new Option('使用编号默认资源', ''));
+    for (const v of ['铃铛', '松枝', '蜡烛']) resource.add(new Option(v, v));
+    person.onchange = () => {
+      for (const el of [entry, roleField, resources])
+        el.hidden = !!person.value;
+    };
+    const target = add('label', '本场身份');
+    const slot = add('select', '', target);
+    for (const row of data.slots)
+      if (!row.profile)
+        slot.add(
+          new Option(
+            code(row.n) +
+              ' · ' +
+              row.resource +
+              (row.entered ? ' · 已入场' : ' · 未登记'),
+            row.n,
+          ),
+        );
+    if (data.slots.length < 200)
+      slot.add(new Option('追加全新编号与身份', 'new'));
+    if (slot.options.length) {
+      const save = add('button', '确认登记');
+      save.onclick = () => {
+        const name = person.value
+          ? names.get(person.value)
+          : nickname.value.trim();
+        if (!name) {
+          message.textContent = '请输入昵称。';
+          return;
+        }
+        const append = slot.value === 'new';
+        const res = person.value ? saved.get(person.value) : resource.value;
+        const selected = data.slots.find((row) => row.n === Number(slot.value));
+        if (!person.value && !role.value.trim()) {
+          message.textContent = '请输入角色名称。';
+          return;
+        }
+        if (
+          selected &&
+          res &&
+          res !== selected.resource &&
+          (session.started_at || selected.entered)
+        ) {
+          message.textContent =
+            '该编号的资源已固定。请选择其他编号或追加新编号。';
+          return;
+        }
+        if (
+          !confirm(
+            name +
+              (person.value ? '' : ' · ' + role.value.trim()) +
+              (res ? ' · 资源 ' + res : '') +
+              ' · ' +
+              slot.selectedOptions[0].text +
+              '。' +
+              (append
+                ? '将新建独立身份。'
+                : '请核对实际持有人，原进度和凭证保留。') +
+              '确认后本场绑定不可替换。',
+          )
+        )
+          return;
+        run(
+          save,
+          async () => {
+            await loadDirectory(game, {
+              action: append ? 'append' : 'assign',
+              slot: append ? null : Number(slot.value),
+              person: person.value || null,
+              nickname: person.value ? null : name,
+              role_label: role.value.trim(),
+              chosen_resource: res || null,
+            });
+            trial.replaceChildren();
+            await refreshMonitor(accessToken, game);
+            message.textContent =
+              '已登记。点「查看入场码与扣分」获取最新链接。';
+          },
+          directoryError,
+        );
+      };
+    }
+  }
+  const search = add('input', '');
+  search.placeholder = '查找昵称或编号';
+  search.setAttribute('aria-label', search.placeholder);
+  const list = add('div', '');
+  for (const row of data.slots) {
+    const title =
+      code(row.n) +
+      ' · ' +
+      (names.get(row.profile) || '未登记') +
+      ' · ' +
+      row.resource +
+      (row.entered ? ' · 已兑换' : ' · 未兑换');
+    const line = add('div', title, list);
+    line.dataset.label = title.toLowerCase();
+    const reveal = add('button', '查看愿望与情报', line);
+    reveal.className = 'secondary';
+    const privateView = add('div', '', line);
+    privateView.hidden = true;
+    let timeout;
+    function hide() {
+      clearTimeout(timeout);
+      privateView.replaceChildren();
+      privateView.hidden = true;
+      reveal.textContent = '查看愿望与情报';
+    }
+    reveal.onclick = () => {
+      if (!privateView.hidden) {
+        hide();
+        return;
+      }
+      run(
+        reveal,
+        async () => {
+          const info = await directoryRequest(game, {
+            action: 'details',
+            slot: row.n,
+          });
+          if (!line.isConnected) return;
+          reveal.textContent = '收起私人资料';
+          privateView.hidden = false;
+          add('p', '秘密愿望 · ' + info.wish, privateView);
+          for (const [id, clue] of info.clues || [])
+            add('p', '#' + id + ' · ' + clue, privateView);
+          timeout = setTimeout(hide, 15000);
+        },
+        directoryError,
+      );
+    };
+  }
+  search.oninput = () => {
+    for (const line of list.children)
+      line.hidden = !line.dataset.label.includes(
+        search.value.trim().toLowerCase(),
+      );
+  };
+  return data;
+}
+byId('directory').onclick = (e) =>
+  run(e.target, () => loadDirectory(session.id), directoryError);
