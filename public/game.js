@@ -1,3 +1,4 @@
+import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
 const $ = (id) => document.getElementById(id);
 const game = $('game'),
@@ -344,7 +345,7 @@ function instructions(k) {
     for (const [n, , busy, starts, wins] of state.teamInfo) {
       if (busy || starts >= state.rules.starts || wins >= state.rules.wins) {
         official.disabled = true;
-        add(box, 'p', '#' + n + (busy ? ' 暂时忙碌' : ' 已达到上限'));
+        add(box, 'p', code(n) + (busy ? ' 暂时忙碌' : ' 已达到上限'));
       }
     }
   }
@@ -407,7 +408,7 @@ function board(root, r, review = false) {
   }
 }
 function password(root, r) {
-  add(root, 'p', '共 ' + r.length + ' 格 · #' + r.leader + ' 负责提交');
+  add(root, 'p', '共 ' + r.length + ' 格 · ' + code(r.leader) + ' 负责提交');
   for (const [i, v] of r.cells) add(root, 'h2', '第 ' + i + ' 格是 ' + v);
   if (state.n !== r.leader) {
     add(root, 'p', '请告诉队友你的数字，等待队友提交。');
@@ -438,10 +439,10 @@ function challenge(r, n) {
   const box = section((r.demo ? '示范中 · ' : '') + names[r.kind]);
   if (r.state === 'waiting') {
     add(box, 'p', r.demo ? '等待一位队友加入示范' : '全员准备后自动开始');
-    if (r.kind === 'split') add(box, 'p', '由 #' + r.leader + ' 提交');
+    if (r.kind === 'split') add(box, 'p', '由 ' + code(r.leader) + ' 提交');
     if (!r.demo) {
       for (const i of r.players)
-        add(box, 'p', '#' + i + (r.ready.includes(i) ? ' 已准备' : ' 未准备'));
+        add(box, 'p', code(i) + (r.ready.includes(i) ? ' 已准备' : ' 未准备'));
       const ready = r.ready.includes(n);
       button(box, ready ? '撤回准备' : '确认准备', () =>
         sync(ready ? 'unready' : 'ready', { id: r.id }),
@@ -471,7 +472,7 @@ function challenge(r, n) {
       board(task, r);
     }
     if (r.kind === 'order')
-      add(box, 'p', '已提交：' + (r.sent.join('、') || '暂无'));
+      add(box, 'p', '已提交：' + (r.sent.map(code).join('、') || '暂无'));
   } else {
     const solo = ['spot', 'cards'].includes(r.kind);
     const won = r.state === 'won';
@@ -503,7 +504,7 @@ function challenge(r, n) {
           add(
             box,
             'p',
-            '#' + id + ' ' + list.map((i) => labels[i]).join(' → '),
+            code(id) + ' ' + list.map((i) => labels[i]).join(' → '),
           );
       else if (r.board) {
         board(box, r, true);
@@ -520,8 +521,7 @@ function challenge(r, n) {
           add(
             box,
             'p',
-            '#' +
-              n +
+            code(n) +
               ' · ' +
               [...r.solution]
                 .map((v, j) =>
@@ -577,8 +577,7 @@ function teamPage(s) {
     add(
       box,
       'p',
-      '#' +
-        n +
+      code(n) +
         ' · ' +
         resource +
         (busy
@@ -615,16 +614,24 @@ function teamPage(s) {
   const invite = section('邀请队友');
   const input = field(
     invite,
-    '对方编号',
+    '对方编号（例如 P02）',
     sessionStorage.getItem(storeKey('invite')) || '',
   );
+  input.inputMode = 'text';
   input.oninput = () => sessionStorage.setItem(storeKey('invite'), input.value);
-  button(invite, '发送邀请', () => sync('invite', { n: Number(input.value) }));
+  button(invite, '发送邀请', () => {
+    const n = parseCode(input.value);
+    if (!n) {
+      notice.textContent = '请输入 P01 至 P200 的玩家编号';
+      return;
+    }
+    sync('invite', { n });
+  });
   for (const q of s.requests || []) {
     const line = add(
       invite,
       'p',
-      '#' + q.sender + ' → #' + q.to + ' · ' + requests[q.status],
+      code(q.sender) + ' → ' + code(q.to) + ' · ' + requests[q.status],
     );
     const action = (label, op) =>
       button(line, label, () => sync(op, { id: q.id }), true);
@@ -739,11 +746,7 @@ function render(s) {
       true,
     );
   }
-  const bar = add(
-    game,
-    'div',
-    '#' + String(s.n).padStart(3, '0') + ' · ' + s.title,
-  );
+  const bar = add(game, 'div', code(s.n) + ' · ' + s.title);
   bar.className = 'gamebar';
   add(bar, 'strong').id = 'clockGame';
   add(bar, 'div').id = 'warning';
@@ -759,7 +762,7 @@ function render(s) {
   guard = false;
   if (s.practice && (ignored !== s.practice.id || page === 'team')) {
     const demo = section(
-      '#' + s.practice.leader + ' 邀请你示范 · ' + names[s.practice.kind],
+      code(s.practice.leader) + ' 邀请你示范 · ' + names[s.practice.kind],
     );
     button(demo, '加入示范', () => sync('ready', { id: s.practice.id }));
     button(
@@ -815,7 +818,7 @@ function render(s) {
     if (s.active) {
       const team = section(
         s.members.length > 1
-          ? '当前盟友 · ' + s.members.join('、')
+          ? '当前盟友 · ' + s.members.map(code).join('、')
           : '自由博弈',
       );
       if (s.requests?.some((q) => ['pending', 'voting'].includes(q.status)))

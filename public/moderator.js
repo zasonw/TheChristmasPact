@@ -1,3 +1,4 @@
+import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
 
 const login = document.querySelector('#login');
@@ -50,7 +51,7 @@ function makePlayerRow(player) {
   const form = document.createElement('form');
   form.className = 'roster-form';
   const label = document.createElement('label');
-  label.textContent = `玩家 ${String(player.number).padStart(3, '0')} 积分`;
+  label.textContent = `玩家 ${code(player.number)} 积分`;
   const points = document.createElement('input');
   Object.assign(points, {
     type: 'number',
@@ -342,7 +343,16 @@ function trialAdmin(button, op, slot) {
       await refreshMonitor(accessToken, game);
       if (session?.id !== game || !accessToken) return;
       trial.replaceChildren();
-      if (!assignments.hidden || op === 'setup') await loadDirectory(game);
+      const directory = await loadDirectory(
+        game,
+        {},
+        assignments.hidden && op !== 'setup',
+      );
+      if (!directory || session?.id !== game || !accessToken) return;
+      const profiles = new Map(directory.people.map((p) => [p.id, p.name]));
+      const holders = new Map(
+        directory.slots.map((s) => [s.n, profiles.get(s.profile) || '未登记']),
+      );
       if (!rows.length) trial.textContent = '本场未启用试玩。';
       const attempts = rows.flatMap((row) => row.history || []);
       for (const kind of ['spot', 'cards']) {
@@ -371,8 +381,10 @@ function trialAdmin(button, op, slot) {
         const line = document.createElement('p');
         line.dataset.player = row.n;
         line.textContent =
-          '#' +
-          row.n +
+          code(row.n) +
+          ' · ' +
+          holders.get(row.n) +
+          ' · ' +
           (row.code ? ' 未入场' : row.online ? ' 在线' : ' 暂未连接') +
           (row.team ? ' · 联盟 ' + row.team : ' · 自由玩家') +
           ' · 挑战 ' +
@@ -453,7 +465,7 @@ const gameNames = {
   cards: '扑克牌记忆',
 };
 function filterPlayers() {
-  const number = Number(byId('player-search').value);
+  const number = parseCode(byId('player-search').value);
   for (const row of trial.querySelectorAll('[data-player]'))
     row.hidden = !!number && Number(row.dataset.player) !== number;
 }
@@ -477,7 +489,7 @@ async function refreshMonitor(token, game) {
       '/' +
       data.count +
       ' · 未入场 ' +
-      (data.missing.join('、') || '无') +
+      (data.missing.map(code).join('、') || '无') +
       ' · 已结盟 ' +
       data.members +
       ' · 自由玩家 ' +
@@ -495,10 +507,9 @@ async function refreshMonitor(token, game) {
     for (const [sender, n, status, count, size] of data.requests || []) {
       const line = document.createElement('p');
       line.textContent =
-        '#' +
-        sender +
-        ' → #' +
-        n +
+        code(sender) +
+        ' → ' +
+        code(n) +
         ' · ' +
         requestLabels[status] +
         ' · ' +
@@ -521,7 +532,7 @@ function drawProgress() {
   for (const r of snapshot?.rounds || []) {
     if (
       search &&
-      !r.members.includes(Number(search)) &&
+      !r.members.includes(parseCode(search)) &&
       !r.id.startsWith(search)
     )
       continue;
@@ -553,17 +564,20 @@ function drawProgress() {
       ' · ' +
       phase +
       ' · 成员 ' +
-      r.members.join('、') +
-      ' · 发起 #' +
-      r.leader +
+      r.members.map(code).join('、') +
+      ' · 发起 ' +
+      code(r.leader) +
       (r.state === 'waiting'
         ? ' · 已准备 ' +
           r.ready.length +
           '/' +
           r.members.length +
           ' · 未准备 ' +
-          r.members.filter((n) => !r.ready.includes(n)).join('、')
-        : ' · 已提交 ' + (r.submitted.join('、') || '无')) +
+          r.members
+            .filter((n) => !r.ready.includes(n))
+            .map(code)
+            .join('、')
+        : ' · 已提交 ' + (r.submitted.map(code).join('、') || '无')) +
       (live
         ? ' · 剩余 ' +
           Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000)) +
@@ -650,10 +664,11 @@ function directoryRequest(game, fields = {}) {
     accessToken,
   );
 }
-async function loadDirectory(game, fields = {}) {
+async function loadDirectory(game, fields = {}, hidden = false) {
   const token = accessToken;
   const data = await directoryRequest(game, fields);
   if (session?.id !== game || token !== accessToken) return;
+  if (hidden) return data;
   assignments.hidden = false;
   assignments.replaceChildren();
   const add = (tag, text, parent = assignments) => {
@@ -703,8 +718,7 @@ async function loadDirectory(game, fields = {}) {
       if (!row.profile)
         slot.add(
           new Option(
-            '#' +
-              row.n +
+            code(row.n) +
               ' · ' +
               row.resource +
               (row.entered ? ' · 已入场' : ' · 未登记'),
@@ -782,14 +796,13 @@ async function loadDirectory(game, fields = {}) {
   const list = add('div', '');
   for (const row of data.slots) {
     const title =
-      '#' +
-      row.n +
+      code(row.n) +
       ' · ' +
       (names.get(row.profile) || '未登记') +
       ' · ' +
       row.resource +
       (row.entered ? ' · 已兑换' : ' · 未兑换');
-    const line = add('p', title, list);
+    const line = add('div', title, list);
     line.dataset.label = title.toLowerCase();
     const reveal = add('button', '查看愿望与情报', line);
     reveal.className = 'secondary';
@@ -832,6 +845,7 @@ async function loadDirectory(game, fields = {}) {
         search.value.trim().toLowerCase(),
       );
   };
+  return data;
 }
 byId('directory').onclick = (e) =>
   run(e.target, () => loadDirectory(session.id), directoryError);

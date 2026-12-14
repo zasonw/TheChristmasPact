@@ -61,7 +61,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     const [page, b, c] = await Promise.all([0, 1, 2].map(phone));
     const click = (page, text) => page.getByText(text, { exact: true }).click();
     await click(page, '联盟');
-    await page.locator('#game input').fill('2');
+    await page.locator('#game input').fill('P02');
     await click(page, '发送邀请');
     await click(b, '联盟');
     await click(b, '接受');

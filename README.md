@@ -41,6 +41,8 @@ Each player link is a private read-only credential. It reveals the session title
 
 ### 主持人身份管理
 
+玩家编号以 P01 至 P200 显示，仅用于识别与邀请。绑定姓名仅供主持人查阅，入场仍需私下发送独立链接。
+
 在已有试玩和时钟迁移之后应用 `20261214010000_player_directory.sql`，然后发布静态文件。旧会话的编号与积分链接保持不变。旧版玩家页面需要刷新才能显示后来追加玩家的初始情报。
 
 1. 打开主持人后台，分配试玩身份后进入「身份管理」。用便于区分的昵称登记玩家，填写角色，选择资源和编号。昵称在本项目内唯一，仅主持人可见。旧数据没有真实姓名，需要主持人首次核对持有人。
@@ -66,6 +68,7 @@ Each player link is a private read-only credential. It reveals the session title
 npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3
 node tests/play.mjs
 node tests/directory.mjs
+node tests/codes.mjs
 ```
 
 三端浏览器回归使用隔离的 Chromium 上下文及内存数据库。测试拦截页面请求，模拟一次提交中断、刷新、凭证重发和恢复。已安装 Chromium 时也可用 CHROMIUM 环境变量指定可执行文件路径。
