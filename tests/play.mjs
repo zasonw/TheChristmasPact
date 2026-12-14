@@ -240,6 +240,30 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     JSON.stringify(monitor),
     /solution|truth|credential|puzzle|clue|answers/,
   );
+  await clock(10);
+  const stationKey = await sql('select pact_start_station($1) v', id);
+  const desk = (op, data = {}) =>
+    sql('select pact_station($1,$2,$3) v', stationKey, op, JSON.stringify(data));
+  await play(4, 'pair', {item: 1});
+  const code = (await play(4)).pair.code;
+  const paired = await desk('pair', {code});
+  assert.equal(paired.n, 4);
+  assert.ok((await play(4,'open',{kind:'spot',item:1,nonce:crypto.randomUUID()})).error);
+  const started = await desk('start', {kind:'spot',pair:paired.pair});
+  assert.equal(started.round.state, 'playing');
+  assert.ok((await desk('start', {kind:'spot',pair:paired.pair})).error);
+  await flip();
+  const current = await desk('status');
+  assert.ok(current.round.board);
+  assert.equal((await play(4)).round.board, undefined);
+  const answer = await sql('select solution v from pact_admin.rounds where id=$1', started.round.id);
+  const won = await desk('answer',{answer,pair:current.pair});
+  assert.equal(won.round.state,'won');
+  assert.doesNotMatch(JSON.stringify(won),/debits|solution|truth|credential|puzzle|clue|answers/);
+  assert.equal((await play(4)).debits.length,1);
+  assert.equal(typeof (await play(4)).debits[0][4],'boolean');
+  assert.ok((await desk('clear',{pair:won.pair})).idle);
+  assert.ok((await desk('pair',{code})).error);
   console.log('PASS');
 } catch (e) {
   console.error(

@@ -146,6 +146,7 @@ function render() {
   roster.hidden = !session.id;
   document.querySelector('#settings').hidden = !!session.started_at;
   const fixed = snapshot?.count && snapshot.game === session.id;
+  document.querySelector('#station').hidden = !fixed || phase === 'LOCKED';
   resizeRoster.hidden = !!fixed;
   playerList.hidden = !!fixed;
   document.querySelector('#setup').hidden = !!fixed || !!session.started_at;
@@ -630,4 +631,14 @@ settings.onsubmit = (event) => {
     },
     () => '至少选一款游戏，成功上限不得超过挑战次数，仅开场前可修改。',
   );
+};
+
+document.querySelector('#station').onclick = (event) => {
+  if (!session || !confirm('本场个人验证将转到这台设备。原验证台会失效，返回后台需重新登录。')) return;
+  run(event.currentTarget, async () => {
+    const token = await request('/rest/v1/rpc/pact_start_station', { game: session.id }, accessToken);
+    sessionStorage.setItem('verificationStation', token);
+    signOut();
+    location.replace('./station.html');
+  }, () => '无法开启验证台，请确认场次及数据库迁移。');
 };
