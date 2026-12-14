@@ -78,3 +78,9 @@ npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3 playwright
 npx playwright install chromium
 node tests/mobile.cjs
 ```
+
+### 浏览器安全与发布检查
+
+Cloudflare Workers 静态资源通过 `public/_headers` 设置内容安全策略、禁止页面被嵌入、关闭来源网址传递，并禁止浏览器猜测资源类型。切换 Supabase 项目时，同时更新 `public/supabase.js` 和 `public/_headers` 中的连接域名。
+
+运行 `node tests/mobile.cjs`，确认三端在上述策略下可以完成密码答错后重试、共享情报、验证失败后再次扣分确认、重连和私人结果查看。发布时核对 main 提交对应的 Workers Builds 成功状态和 Version ID。
