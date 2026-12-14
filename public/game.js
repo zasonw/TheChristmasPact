@@ -458,6 +458,10 @@ function challenge(r, n) {
     add(box, 'strong').id = 'timer';
     const task = add(box, 'div');
     task.id = 'task';
+    if (r.station) {
+      add(task, 'p', '请在主持人的验证台完成挑战。结果会自动显示在这里。');
+      return;
+    }
     if (r.countdown) add(task, 'p', rules[r.kind]);
     else if (r.submitted) add(task, 'p', '已提交，等待队友');
     else if (r.kind === 'split') password(task, r);
@@ -491,7 +495,7 @@ function challenge(r, n) {
         spot: '没有找对全部三处变化',
         cards: '未选出最强五张牌',
       }[r.kind],
-      expired: r.kind === 'order' ? '有成员未在时限内提交' : '时间到',
+      expired: solo ? '时间到，验证失败' : r.kind === 'order' ? '有成员未在时限内提交' : '时间到',
     };
     add(
       box,
@@ -674,7 +678,19 @@ function intelPage(s) {
     );
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
-    else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
+    else if (s.active && s.station) {
+      if (s.paired) {
+        add(detail, 'p', '已配对情报 #' + s.paired + '，请在主持人的验证台选择游戏。');
+        button(detail, '取消配对', () => sync('unpair'), true);
+      } else if (s.pair?.item === selected) {
+        add(detail, 'h2', '配对码 ' + s.pair.code);
+        add(detail, 'p', '在主持人的验证台输入此码。配对免费，正式开始才扣 1 分。');
+        add(detail, 'strong').dataset.until = s.pair.until;
+        button(detail, '取消配对', () => sync('unpair'), true);
+      } else {
+        button(detail, '前往验证台 · 获取配对码', () => sync('pair', { item: selected }));
+      }
+    } else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
   }
   const log = section('累计验证扣分 · ' + (s.debits?.length || 0) + ' 分');
   for (const [id, , k, result] of s.debits || [])
@@ -767,6 +783,7 @@ function render(s) {
       add(section('规则说明'), 'p', '第 5 分钟开放联盟及个人验证。');
     }
   }
+  if (s.station && ['spot','cards'].includes(kind)) kind = null;
   if (kind && s.active) instructions(kind);
   else if (page === 'team') teamPage(s);
   else if (page === 'intel') intelPage(s);
