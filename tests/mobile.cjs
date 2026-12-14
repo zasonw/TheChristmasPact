@@ -2,6 +2,17 @@ const { chromium } = require('playwright'),
   { PGlite } = require('@electric-sql/pglite'),
   fs = require('fs');
 (async () => {
+  const headers = Object.fromEntries(
+    fs
+      .readFileSync('public/_headers', 'utf8')
+      .trim()
+      .split('\n')
+      .slice(1)
+      .map((line) => {
+        const i = line.indexOf(':');
+        return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+      }),
+  );
   const db = new PGlite();
   const sql = async (q, ...args) => (await db.query(q, args)).rows[0]?.v;
   await db.exec(`create role anon; create role authenticated;create schema auth;create table auth.users(id uuid primary key);
@@ -33,7 +44,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
         const req = route.request(),
           url = new URL(req.url());
         if (url.host === 'localhost')
-          return route.fulfill({ path: 'public' + url.pathname });
+          return route.fulfill({ path: 'public' + url.pathname, headers });
         let { ticket, key_id, op, data } = req.postDataJSON() || {};
         if (i === 0 && op === 'answer' && data.answer === '7249' && !dropped) {
           dropped = true;
@@ -90,6 +101,31 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       ...(await page.locator('#task h2').allTextContents()),
       ...(await b.locator('#task h2').allTextContents()),
     ];
+    // A wrong password ends the round for both players without consuming intel.
+    const wrong = hints
+      .map((t) => String((Number(t.slice(-1)) + 1) % 10))
+      .join('');
+    for (const [i, v] of [...wrong].entries())
+      await page.locator('.digits input').nth(i).fill(v);
+    await click(page, '提交密码');
+    for (const tab of [page, b]) {
+      await tab.getByText('密码不符').waitFor();
+      await click(tab, '返回联盟');
+    }
+    const monitor = await sql("select pact_trial_admin($1,'monitor') v", id);
+    if (monitor.held || monitor.issued !== 3 || monitor.cost)
+      throw Error('failed round changed inventory or ledger');
+    await page.getByText(/分裂密码 · 30/).click();
+    await click(page, '跳过示范，准备正式挑战');
+    for (const tab of [page, b]) await click(tab, '确认准备');
+    await page.locator('.digits').waitFor();
+    await b.locator('#task h2').first().waitFor();
+    hints.splice(
+      0,
+      hints.length,
+      ...(await page.locator('#task h2').allTextContents()),
+      ...(await b.locator('#task h2').allTextContents()),
+    );
     await enter(
       hints
         .sort()
@@ -102,7 +138,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     if (await c.getByText(/新获得/).count())
       throw Error('private reward leaked');
     console.log('3 phones PASS');
-    await page.getByText(/未经验证/).click();
+    await page.getByText(/新获得/).click();
     await page.getByText(/图片找不同/).click();
     await page.getByText('试玩示范').first().click();
     await page.getByText('先记住这张图').waitFor();
@@ -116,6 +152,29 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     await page.getByText('确认提交').click();
     await page.getByText(/验证成功/).waitFor();
     await click(page, '正式开始');
+    await click(page, '开始验证（−1分）');
+    await page.getByText('先记住这张图').waitFor();
+    await db.exec(
+      "update pact_admin.rounds set began=now()-interval '11 seconds' where state='playing'",
+    );
+    await page.getByText(/找出 3 处/).waitFor();
+    const marks = await sql(
+      "select solution v from pact_admin.rounds where state='playing'",
+    );
+    for (const n of Array.from({ length: 12 }, (_, i) => i + 1)
+      .filter((n) => !marks.includes(n))
+      .slice(0, 3))
+      await page
+        .locator('.board button')
+        .nth(n - 1)
+        .click();
+    await click(page, '确认提交');
+    await page.getByText(/未通过，本轮已扣/).waitFor();
+    if (await page.getByText(/仅你可见/).count())
+      throw Error('truth shown on failure');
+    await click(page, '返回情报');
+    await page.getByText(/图片找不同 · 20/).click();
+    await click(page, '跳过示范，确认费用');
     await click(page, '开始验证（−1分）');
     await page.getByText('先记住这张图').waitFor();
     const attempt = await sql(
@@ -148,7 +207,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
         .click();
     await click(page, '确认提交');
     await page.getByText(/仅你可见/).waitFor();
-    if ((await sql('select count(*)::int v from pact_admin.debits')) !== 1)
+    if ((await sql('select count(*)::int v from pact_admin.debits')) !== 2)
       throw Error('ledger mismatch');
     if (await b.getByText(/仅你可见/).count()) throw Error('truth leaked');
 
