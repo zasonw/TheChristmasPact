@@ -1,0 +1,166 @@
+const { chromium } = require('playwright'),
+  { PGlite } = require('@electric-sql/pglite'),
+  fs = require('fs');
+(async () => {
+  const db = new PGlite();
+  const sql = async (q, ...args) => (await db.query(q, args)).rows[0]?.v;
+  await db.exec(`create role anon; create role authenticated;create schema auth;create table auth.users(id uuid primary key);
+insert into auth.users values(gen_random_uuid());create function auth.uid() returns uuid language sql as 'select id from auth.users';`);
+  for (const f of fs.readdirSync('supabase/migrations').sort())
+    if (!f.includes('trial_clock'))
+      await db.exec(fs.readFileSync('supabase/migrations/' + f, 'utf8'));
+  await db.exec('insert into pact_admin.moderators select id from auth.users');
+  const id = await sql(
+    "insert into pact_admin.sessions(title) values ('trial') returning id v",
+  );
+  await sql("select pact_moderator_roster($1,'resize',3) v", id);
+  const users = await sql("select pact_trial_admin($1,'setup') v", id);
+  await db.exec(
+    "update pact_admin.sessions set started_at=now()-interval '6 minutes'",
+  );
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+  });
+  try {
+    let dropped = false;
+    async function phone(i) {
+      let page = await browser.newPage({
+        viewport: { width: 375, height: 812 },
+      });
+      page.on('pageerror', console.error);
+      page.setDefaultTimeout(20000);
+      await page.route('**/*', async (route) => {
+        const req = route.request(),
+          url = new URL(req.url());
+        if (url.host === 'localhost')
+          return route.fulfill({ path: 'public' + url.pathname });
+        let { ticket, key_id, op, data } = req.postDataJSON() || {};
+        if (i === 0 && op === 'answer' && data.answer === '7249' && !dropped) {
+          dropped = true;
+          return route.abort();
+        }
+        const v = ticket
+          ? await sql('select pact_enter($1) v', ticket)
+          : await sql(
+              'select pact_play($1,$2,$3) v',
+              key_id,
+              op,
+              JSON.stringify(data),
+            );
+        await route.fulfill({
+          json: v,
+          headers: { 'access-control-allow-origin': '*' },
+        });
+      });
+      await page.goto('http://localhost/index.html#' + users[i].code);
+      await page.click('#enter');
+      await page.getByText('主页', { exact: true }).waitFor();
+      page.on('dialog', (d) => d.accept());
+      return page;
+    }
+    const [page, b, c] = await Promise.all([0, 1, 2].map(phone));
+    const click = (page, text) => page.getByText(text, { exact: true }).click();
+    await click(page, '联盟');
+    await page.locator('#game input').fill('2');
+    await click(page, '发送邀请');
+    await click(b, '联盟');
+    await click(b, '接受');
+    await page.getByText(/分裂密码 · 30/).click();
+    await click(page, '试玩示范');
+    await click(b, '加入示范');
+    await page.getByText('第 1 格是 7').waitFor();
+    await b.getByText('第 4 格是 9').waitFor();
+    if (await c.getByText(/第 1 格/).count())
+      throw Error('private fragment leaked');
+    async function enter(digits) {
+      for (const [i, v] of [...digits].entries())
+        await page.locator('.digits input').nth(i).fill(v);
+      await click(page, '提交密码');
+      await page.getByText('联盟挑战成功').waitFor();
+      await b.getByText('联盟挑战成功').waitFor();
+    }
+    await enter('7249');
+    if (!dropped) throw Error('retry not exercised');
+    await click(page, '正式开始');
+    await click(page, '确认准备');
+    await click(b, '确认准备');
+    await page.locator('.digits').waitFor();
+    await b.locator('#task h2').first().waitFor();
+    const hints = [
+      ...(await page.locator('#task h2').allTextContents()),
+      ...(await b.locator('#task h2').allTextContents()),
+    ];
+    await enter(
+      hints
+        .sort()
+        .map((t) => t.slice(-1))
+        .join(''),
+    );
+    await click(page, '查看我的情报');
+    await click(b, '返回联盟');
+    await click(c, '情报');
+    if (await c.getByText(/新获得/).count())
+      throw Error('private reward leaked');
+    console.log('3 phones PASS');
+    await page.getByText(/未经验证/).click();
+    await page.getByText(/图片找不同/).click();
+    await page.getByText('试玩示范').first().click();
+    await page.getByText('先记住这张图').waitFor();
+    await page.reload();
+    await page.getByText(/找出 3 处/).waitFor();
+    for (let n of [2, 6, 10])
+      await page
+        .locator('.board button')
+        .nth(n - 1)
+        .click();
+    await page.getByText('确认提交').click();
+    await page.getByText(/验证成功/).waitFor();
+    await click(page, '正式开始');
+    await click(page, '开始验证（−1分）');
+    await page.getByText('先记住这张图').waitFor();
+    const attempt = await sql(
+      "select id v from pact_admin.rounds where team is null and not demo and state='playing'",
+    );
+    const replacement = await sql(
+      "select pact_trial_admin($1,'rotate',1) v",
+      id,
+    );
+    users[0] = replacement[0];
+    await phoneReplacement();
+    async function phoneReplacement() {
+      await page.getByText(/凭证已失效/).waitFor();
+      await page.goto('http://localhost/index.html#' + users[0].code);
+      await page.reload();
+      await page.click('#enter');
+      await page.getByText(/先记住这张图|找出 3 处不同/).waitFor();
+    }
+    await db.exec(
+      "update pact_admin.rounds set began=now()-interval '11 seconds' where state='playing'",
+    );
+    await page.getByText(/找出 3 处/).waitFor();
+    for (const n of await sql(
+      'select solution v from pact_admin.rounds where id=$1',
+      attempt,
+    ))
+      await page
+        .locator('.board button')
+        .nth(n - 1)
+        .click();
+    await click(page, '确认提交');
+    await page.getByText(/仅你可见/).waitFor();
+    if ((await sql('select count(*)::int v from pact_admin.debits')) !== 1)
+      throw Error('ledger mismatch');
+    if (await b.getByText(/仅你可见/).count()) throw Error('truth leaked');
+
+    console.log(
+      'mobile PASS, width',
+      await page.evaluate(() => document.body.scrollWidth),
+    );
+  } finally {
+    await browser.close();
+    await db.close();
+  }
+})().catch((e) => {
+  console.error(e.message.slice(-900));
+  process.exit(1);
+});
