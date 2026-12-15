@@ -1,86 +1,23 @@
 <!doctype html>
 <html lang="zh-Hans">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>圣诞密约 · 主持人控制台</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./moderator.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>圣诞密约 · 主持人</title>
+<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./host.css">
+<script type="module" src="./moderator.js"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <p>主持人控制台 · 私密入口</p>
-      <h1>圣诞密约</h1>
-    </header>
-    <section>
-      <noscript>请启用 JavaScript 后重新打开页面。</noscript>
-      <details id="recovery" hidden><summary>恢复管理权限</summary><form id="login">
-        <label>电子邮箱<input name="email" type="email" autocomplete="username" required></label>
-        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-        <button>登录</button>
-      </form></details>
-      <div id="console" hidden>
-        <div class="session">
-          <div>
-            <p id="phase"></p>
-            <h2 id="session-title"></h2>
-          </div>
-          <span id="clock" hidden></span>
-        </div>
-        <form id="create-session" hidden>
-          <label>场次名称<input name="title" maxlength="80" required></label>
-          <button>建立场次</button>
-        </form>
-        <button id="start" type="button" hidden>开始游戏</button>
-        <p id="reminder" hidden>请提醒玩家，游戏将在第 28 分钟锁定。</p>
-        <div id="roster" hidden>
-          <h3>玩家与积分</h3>
-          <p>每位玩家通过自己的链接查看积分。减少人数会暂停编号较大的链接。</p>
-          <form id="resize-roster" class="roster-form">
-            <label>玩家人数<input name="count" type="number" min="1" max="200" value="20" required></label>
-            <button>保存人数</button>
-          </form>
-          <button id="refresh-roster" type="button" class="secondary">刷新名单</button>
-          <h3>游戏身份与试玩</h3><p>开场前先分配身份。分配后可在身份管理中追加玩家，不能缩减名单。请私下发送一次性游戏链接。</p>
-          <details id="config"><summary>试玩设置 · 开场后冻结</summary>
-            <form id="settings">
-            <fieldset><legend>开放游戏</legend>
-            <label><input type="checkbox" name="games" value="split" checked>分裂密码</label>
-            <label><input type="checkbox" name="games" value="order" checked>默契排列</label>
-            <label><input type="checkbox" name="games" value="spot" checked>图片找不同</label>
-            <label><input type="checkbox" name="games" value="cards" checked>扑克牌记忆</label></fieldset>
-            <div id="limits"></div><button>保存试玩设置</button>
-            </form><p id="preview"></p>
-          </details>
-          <div id="lanes" hidden><p id="lane-state"></p><label>验证台<select id="lane"><option>A</option><option>B</option></select></label><button type="button" id="close-lane" class="secondary">撤销所选验证台</button></div>
-          <button id="station" hidden type="button">生成验证台链接</button><button id="setup">分配试玩身份</button> <button id="audit" class="secondary">入场码、备注与内部结果</button>
-          <div id="monitor" hidden>
-            <button id="directory" type="button">身份管理</button>
-            <div id="assignments" hidden></div>
-            <h3>总览</h3><p id="overview"></p>
-            <details><summary>联盟与挑战 · 只读</summary>
-              <label>玩家编号或轮次<input id="search"></label>
-              <select id="filter" aria-label="轮次筛选">
-                <option value="">全部</option><option value="waiting">准备中</option>
-                <option value="demo">示范</option><option value="playing">进行中</option>
-                <option value="ended">已结束</option>
-              </select>
-              <div id="progress"></div>
-            </details>
-            <details><summary>邀请与申请记录</summary><div id="invitations"></div></details>
-            <h3>玩家、验证与结算明细</h3>
-          </div>
-          <label id="lookup" hidden>按编号查找<input id="player-search" type="search" placeholder="P01 或 1，清空显示全部"></label>
-          <p id="no-match" role="status" hidden>未找到该编号，请核对后重试。</p>
-          <div id="trial"></div>
-          <ul id="players" class="players"></ul>
-        </div>
-        <button id="logout" type="button" class="secondary">退出本设备</button>
-      </div>
-      <p id="message" role="status"></p>
-    </section>
-  </main>
-</body>
-</html>
+<main>
+<p id="message" role="status">正在同步…</p>
+<div id="console" hidden>
+<header><div class="strip"><b>圣诞密约　/　主持人</b><span id="title"></span><span id="clock"></span><button id="logout" class="secondary">退出本设备</button></div><div id="tabs"></div></header>
+<p id="alert"></p>
+<div id="tools" hidden><input type="search" id="search" placeholder="搜索编号或姓名"><label><input type="checkbox" id="absent"> 只看未入场</label></div>
+<div id="view"></div>
+</div>
+<dialog id="modal"><div id="body"></div><button id="back" class="secondary">返回</button></dialog>
+</main>
+</body></html>

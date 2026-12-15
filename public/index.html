@@ -12,10 +12,10 @@
     <form id="login">
       <header><h1>圣诞密约</h1></header>
       <section>
-        <label>游戏入场码<input id="ticket" required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" placeholder="输入一次性入场码或粘贴邀请链接"></label>
+        <label>六位入场码<input inputmode="numeric" id="ticket" required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" placeholder="输入卡上的六位数字"></label>
         <button id="enter">加入游戏</button>
         <button id="resume" type="button" class="secondary" hidden>恢复身份</button>
-        <p>入场码由主持人发放。查询积分请打开个人积分链接。</p>
+        <p>也可扫描卡内二维码。换手机请使用原卡，切勿分享入场码。</p>
       </section>
     </form>
     <p role="status" id="notice"></p><div id="game"></div>

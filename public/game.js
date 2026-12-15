@@ -1,3 +1,4 @@
+import { api } from './access.js';
 import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,9 @@ let key = localStorage.getItem('pact'),
   pending,
   polling,
   queued;
-ticket.value = location.hash.slice(1);
+let scanned = new URLSearchParams(location.hash.slice(1)).get('card');
+ticket.value = scanned ? '' : location.hash.slice(1);
+if (location.hash) history.replaceState(null, '', location.pathname);
 $('resume').hidden = !key;
 $('resume').onclick = () => {
   history.replaceState(null, '', location.pathname);
@@ -52,7 +55,8 @@ $('resume').onclick = () => {
 $('login').onsubmit = async (event) => {
   event.preventDefault();
   if (busy) return;
-  const ticketCode = ticket.value.split('#').pop().trim();
+  const ticketCode = scanned || ticket.value.split('#').pop().trim();
+  scanned = null;
   if (!ticketCode) {
     ticket.focus();
     return (notice.textContent = '请输入入场码。');
@@ -60,14 +64,32 @@ $('login').onsubmit = async (event) => {
   busy = $('enter').disabled = $('resume').disabled = true;
   notice.textContent = '正在加入游戏…';
   try {
-    const token = await request('/rest/v1/rpc/pact_enter', {
-      ticket: ticketCode,
-    });
+    let token;
+    if (/^(?:[0-9]{6}|[a-f0-9]{64})$/.test(ticketCode)) {
+      const client = localStorage.getItem('card-client') || crypto.randomUUID();
+      localStorage.setItem('card-client', client);
+      const redeem = (proof) =>
+        api('player', 'redeem', { key: ticketCode, proof, client });
+      let result = await redeem();
+      if (result.confirm) {
+        if (!confirm('继续 ' + code(result.confirm) + '？原设备将停止操作。')) {
+          notice.textContent = '已取消换机';
+          return;
+        }
+        result = await redeem(result.proof);
+      }
+      if (!result.marker) {
+        notice.textContent = result.error || '暂时无法入场，请联系主持人';
+        return;
+      }
+      token = result.marker;
+    } else if (/^[a-f0-9-]{36}$/i.test(ticketCode)) {
+      token = await request('/rest/v1/rpc/pact_enter', { ticket: ticketCode });
+    }
     if (!token) throw Error();
     notice.textContent = '';
     key = token;
     localStorage.setItem('pact', key);
-    history.replaceState(null, '', location.pathname);
     ticket.value = '';
   } catch {
     notice.textContent = '兑换失败，请核对入场码或向主持人申请重发。';
@@ -78,7 +100,9 @@ $('login').onsubmit = async (event) => {
   sync();
 };
 const rpc = (op, data = {}) =>
-  request('/rest/v1/rpc/pact_play', { key_id: key, op, data });
+  key?.startsWith('card-')
+    ? api('player', 'play', { marker: key, op, data })
+    : request('/rest/v1/rpc/pact_play', { key_id: key, op, data });
 async function sync(op = 'status', data) {
   if (busy) {
     if (polling && op !== 'status') queued ??= [op, data];
@@ -110,7 +134,9 @@ async function sync(op = 'status', data) {
     }
     const s = await rpc('status');
     if (s.error) {
-      notice.textContent = s.error;
+      notice.textContent = key?.startsWith('card-')
+        ? '场次或设备已更换，请重新扫码或输入六位码。'
+        : s.error;
       game.replaceChildren();
       $('login').hidden = false;
       if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
@@ -942,8 +968,10 @@ function render(s) {
     button(
       home,
       '退出本机',
-      () => {
-        if (!confirm('退出后需重新领取入场码，确认退出？')) return;
+      async () => {
+        if (!confirm('确认退出本机？请保管好入场卡。')) return;
+        if (key.startsWith('card-'))
+          await api('player', 'leave', { marker: key });
         if (localStorage.getItem('pact') === key)
           localStorage.removeItem('pact');
         location.reload();
@@ -958,4 +986,6 @@ function render(s) {
   }
   tick();
 }
-if (key && !ticket.value) sync();
+if (scanned)
+  $('login').dispatchEvent(new Event('submit', { cancelable: true }));
+else if (key && !ticket.value) sync();

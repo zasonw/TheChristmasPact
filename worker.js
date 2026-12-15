@@ -17,7 +17,9 @@ function bridgeKey(env) {
 import { supabaseUrl, publishableKey } from './public/supabase.js';
 
 const paths = {
+  player: ['redeem', 'play', 'leave'],
   admin: [
+    'control',
     'exchange',
     'session',
     'roster',
@@ -90,7 +92,8 @@ export default {
           '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' +
           (v ? (r === 'admin' ? 43200 : 86400) : 0),
       );
-    if (op !== 'exchange' && !get(role)) return reply({}, 403);
+    if (!['exchange', 'redeem'].includes(op) && !get(role))
+      return reply({}, 403);
     const bridge = await bridgeKey(env);
     const issued = randomKey();
     async function call(r, operation, payload) {
@@ -114,6 +117,46 @@ export default {
       const body = await req.json();
       if (!body || Array.isArray(body) || typeof body !== 'object')
         return reply({}, 400);
+      if (role === 'player') {
+        const marker = async (token) =>
+          'card-' +
+          Array.from(
+            new Uint8Array(
+              await crypto.subtle.digest(
+                'SHA-256',
+                new TextEncoder().encode(token),
+              ),
+            ),
+            (x) => x.toString(16).padStart(2, '0'),
+          ).join('');
+        if (op === 'redeem') {
+          const result = await call(role, op, body);
+          if (!result.token) return reply(result);
+          set(role, result.token);
+          return reply({ marker: await marker(result.token) });
+        }
+        const key = get(role);
+        if (body.marker !== (await marker(key)))
+          return reply({ error: '设备已更换，请重新扫码' });
+        if (op === 'leave') {
+          set(role, '');
+          return reply({ ok: true });
+        }
+        const response = await fetch(supabaseUrl + '/rest/v1/rpc/pact_play', {
+          method: 'POST',
+          headers: {
+            apikey: publishableKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            key_id: key,
+            op: body.op,
+            data: body.data || {},
+          }),
+        });
+        if (!response.ok) return reply({}, 502);
+        return reply(await response.json());
+      }
       const result = await call(role, op, body);
       if (result?.error && result.status) return reply(result, result.status);
       if (op === 'exchange') {

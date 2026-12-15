@@ -69,6 +69,7 @@ $('help').onclick = () => {
 };
 function pairScreen() {
   kind = null;
+  if (state.ended) return show('本场已结束', '等待主持人重置');
   if (state.waiting) return show('等待开场', '第 5 分钟开放配对');
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
   const field = add('input', '');
@@ -238,6 +239,30 @@ function render() {
   });
 }
 function tick() {
+  if (state?.sessionId) {
+    const left = state.stop
+      ? Math.max(
+          0,
+          Math.ceil(
+            (Date.parse(state.stop) -
+              Date.parse(state.now) -
+              performance.now() +
+              syncedAt) /
+              1000,
+          ),
+        )
+      : null;
+    $('session').textContent =
+      state.title +
+      ' · ' +
+      state.sessionId.slice(0, 6) +
+      (left === null
+        ? ''
+        : ' · 全场 ' +
+          Math.floor(left / 60) +
+          ':' +
+          String(left % 60).padStart(2, '0'));
+  }
   const r = state?.round;
   if (r?.state !== 'playing' || locked) return;
   const now = Date.parse(state.now) + performance.now() - syncedAt;
@@ -264,14 +289,19 @@ async function sync(op = 'status', data = {}) {
   const started = performance.now();
   try {
     const snapshot = !token
-      ? await api('station', op, { pair: state?.pair, ...data })
+      ? await api('station', op, {
+          sessionId: state?.sessionId,
+          pair: state?.pair,
+          ...data,
+        })
       : await request('/rest/v1/rpc/pact_station', {
           station_key: token,
           op,
-          data: { pair: state?.pair, ...data },
+          data: { sessionId: state?.sessionId, pair: state?.pair, ...data },
         });
     if (snapshot.error) {
       $('notice').textContent = snapshot.error;
+      if (op === 'answer') queuedAnswer = null;
       if (op === 'status') {
         state = null;
         signature = null;
@@ -282,12 +312,18 @@ async function sync(op = 'status', data = {}) {
     if (op === 'answer') queuedAnswer = null;
     if (op !== 'status' || $('notice').textContent.startsWith('连接'))
       $('notice').textContent = '';
+    if (state?.sessionId !== snapshot.sessionId) {
+      queuedAnswer = null;
+      $('notice').textContent = '';
+    }
     state = snapshot;
     if (state.lane)
       document.querySelector('.tools strong').textContent =
         '验证台 ' + state.lane;
     syncedAt = started;
     const next = JSON.stringify([
+      state.sessionId,
+      state.ended,
       state.pair,
       state.round,
       state.gift,
@@ -304,7 +340,7 @@ async function sync(op = 'status', data = {}) {
   } catch (e) {
     if (e.cause === 403) {
       state = null;
-      show('链接已失效或无法使用，请联系负责人');
+      show('请使用专属链接打开');
       return;
     }
     $('notice').textContent = '连接中，正在恢复本轮状态…';
