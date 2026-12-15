@@ -54,7 +54,8 @@
             <div id="limits"></div><button>保存试玩设置</button>
             </form><p id="preview"></p>
           </details>
-          <button id="station" hidden type="button">生成验证台链接</button><button id="setup">分配测试身份</button> <button id="audit" class="secondary">查看入场码与扣分</button>
+          <div id="lanes" hidden><p id="lane-state"></p><label>验证台<select id="lane"><option>A</option><option>B</option></select></label><button type="button" id="close-lane" class="secondary">撤销所选验证台</button></div>
+          <button id="station" hidden type="button">生成验证台链接</button><button id="setup">分配试玩身份</button> <button id="audit" class="secondary">入场码、备注与内部结果</button>
           <div id="monitor" hidden>
             <button id="directory" type="button">身份管理</button>
             <div id="assignments" hidden></div>
@@ -69,7 +70,7 @@
               <div id="progress"></div>
             </details>
             <details><summary>邀请与申请记录</summary><div id="invitations"></div></details>
-            <h3>玩家与扣分明细</h3>
+            <h3>玩家、验证与结算明细</h3>
           </div>
           <label id="lookup" hidden>按编号查找<input id="player-search" type="search" placeholder="P01 或 1，清空显示全部"></label>
           <p id="no-match" role="status" hidden>未找到该编号，请核对后重试。</p>

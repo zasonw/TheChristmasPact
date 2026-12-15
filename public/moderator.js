@@ -180,6 +180,8 @@ function render() {
   const fixed = snapshot?.count && snapshot.game === session.id;
   document.querySelector('#station').hidden =
     !stationAvailable || !fixed || phase === 'LOCKED';
+  byId('lanes').hidden =
+    byId('station').hidden || accessToken !== privateAccess;
   resizeRoster.hidden = !!fixed;
   playerList.hidden = !!fixed;
   document.querySelector('#setup').hidden = !!fixed || !!session.started_at;
@@ -403,6 +405,36 @@ function trialAdmin(button, op, slot) {
       await refreshMonitor(accessToken, game);
       if (session?.id !== game || !accessToken) return;
       trial.replaceChildren();
+      if (accessToken === privateAccess && snapshot?.edition) {
+        const results = await api('admin', 'trial', { game, op: 'results' });
+        if (session?.id !== game || accessToken !== privateAccess) return;
+        if (results.length) {
+          const table = document.createElement('section');
+          const title = document.createElement('h3');
+          title.textContent = '内部排名 · 仅主持人可见';
+          table.append(title);
+          for (const r of results) {
+            const line = document.createElement('p');
+            line.textContent =
+              '#' +
+              r.rank_no +
+              ' · ' +
+              code(r.player) +
+              ' · ' +
+              Number(r.total).toFixed(2) +
+              ' 分 · 联盟 ' +
+              (r.combination || '—') +
+              ' ' +
+              r.alliance +
+              ' · 愿望 ' +
+              r.wish_points +
+              ' · 验证 ' +
+              r.verification;
+            table.append(line);
+          }
+          trial.append(table);
+        }
+      }
       const directory = await loadDirectory(
         game,
         {},
@@ -437,7 +469,36 @@ function trialAdmin(button, op, slot) {
           ([kind, state, time]) =>
             `${gameNames[kind]} ${roundLabels[state] || state} ${time ?? '…'}s`,
         );
-        line.textContent = `${code(row.n)} · ${holders.get(row.n)} · ${status} · ${team} · 挑战 ${row.starts} 次 · 累计扣 ${row.cost} 分 ${history.join(' / ')}`;
+        line.textContent = `${code(row.n)} · ${holders.get(row.n)} · ${status} · ${team} · 挑战 ${row.starts} 次 · ${row.net == null ? '累计扣 ' + row.cost : '验证净分 ' + row.net} 分 ${history.join(' / ')}`;
+        if (accessToken === privateAccess) {
+          const edit = document.createElement('button');
+          edit.className = 'secondary';
+          const display = () =>
+            (edit.textContent = '私人备注 · ' + (row.note || '添加姓名'));
+          display();
+          edit.onclick = () => {
+            const note = prompt(
+              code(row.n) + ' 私人备注（最多 120 字）',
+              row.note || '',
+            );
+            if (note === null) return;
+            run(
+              edit,
+              async () => {
+                await api('admin', 'trial', {
+                  op: 'note',
+                  slot: row.n,
+                  game,
+                  note,
+                });
+                row.note = note;
+                display();
+              },
+              () => '备注未保存，请检查字数和连接。',
+            );
+          };
+          line.append(edit);
+        }
         if (row.code) {
           const input = document.createElement('input');
           input.readOnly = true;
@@ -527,6 +588,27 @@ async function refreshMonitor(token, game) {
     previewConfig(data.rules);
     byId('monitor').hidden = !data.count;
     if (!data.count) return;
+    if (token === privateAccess) {
+      const labels = {
+        CONNECTED: '已连接',
+        CLOSED: '已关闭',
+        OFFLINE: '离线',
+        WAITING: '等待设备',
+      };
+      const desks = await Promise.all(
+        ['A', 'B'].map(
+          async (lane) =>
+            lane +
+            ' 台 · ' +
+            labels[
+              (await api('admin', 'station-status', { sessionId: game, lane }))
+                .state
+            ],
+        ),
+      );
+      if (token !== accessToken || game !== session?.id) return;
+      byId('lane-state').textContent = desks.join('　');
+    }
     const { count, missing, members, stock, held, issued, cost } = data;
     byId('overview').textContent = [
       `已入场 ${count - missing.length}/${count}`,
@@ -728,7 +810,10 @@ async function loadDirectory(game, fields = {}, hidden = false) {
     const resources = add('label', '新玩家资源');
     const resource = add('select', '', resources);
     resource.add(new Option('使用编号默认资源', ''));
-    for (const v of ['铃铛', '松枝', '蜡烛']) resource.add(new Option(v, v));
+    for (const v of snapshot?.edition
+      ? ['礼物', '星星', '糖果', '贺卡']
+      : ['铃铛', '松枝', '蜡烛'])
+      resource.add(new Option(v, v));
     person.onchange = () => {
       for (const el of [entry, roleField, resources])
         el.hidden = !!person.value;
@@ -880,6 +965,7 @@ document.querySelector('#station').onclick = (event) => {
       event.currentTarget,
       async () => {
         const result = await api('admin', 'station-issue', {
+          lane: byId('lane').value,
           sessionId: session.id,
         });
         if (!result.key) throw Error();
@@ -912,6 +998,18 @@ document.querySelector('#station').onclick = (event) => {
   );
 };
 
+byId('close-lane').onclick = (e) => {
+  const lane = byId('lane').value;
+  if (confirm('撤销 ' + lane + ' 台的链接和设备权限？本轮不会重置。'))
+    run(
+      e.currentTarget,
+      async () => {
+        await api('admin', 'station-close', { sessionId: session.id, lane });
+        await refreshMonitor(accessToken, session.id);
+      },
+      () => '未能撤销，请刷新确认。',
+    );
+};
 async function resume() {
   try {
     await exchange('admin');

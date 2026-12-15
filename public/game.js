@@ -55,7 +55,7 @@ $('login').onsubmit = async (event) => {
   const ticketCode = ticket.value.split('#').pop().trim();
   if (!ticketCode) {
     ticket.focus();
-    return notice.textContent = '请输入入场码。';
+    return (notice.textContent = '请输入入场码。');
   }
   busy = $('enter').disabled = $('resume').disabled = true;
   notice.textContent = '正在加入游戏…';
@@ -495,7 +495,11 @@ function challenge(r, n) {
         spot: '没有找对全部三处变化',
         cards: '未选出最强五张牌',
       }[r.kind],
-      expired: solo ? '时间到，验证失败' : r.kind === 'order' ? '有成员未在时限内提交' : '时间到',
+      expired: solo
+        ? '时间到，验证失败'
+        : r.kind === 'order'
+          ? '有成员未在时限内提交'
+          : '时间到',
     };
     add(
       box,
@@ -591,9 +595,15 @@ function teamPage(s) {
   }
   if (!s.active) return;
   if (s.members.length > 1) {
-    button(box, '退出联盟', () => {
-      if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。')) sync('leave');
-    }, true);
+    button(
+      box,
+      '退出联盟',
+      () => {
+        if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。'))
+          sync('leave');
+      },
+      true,
+    );
     const games = section('联盟挑战');
     const played = s.history?.length || 0;
     add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
@@ -640,6 +650,16 @@ function teamPage(s) {
     }
   }
 }
+function balance(s) {
+  return s.managed
+    ? '验证净分 · ' +
+        (s.debits || []).reduce(
+          (sum, d) => sum + (d[3] === 'won' ? 1 : -1),
+          0,
+        ) +
+        ' 分'
+    : '累计验证扣分 · ' + (s.debits?.length || 0) + ' 分';
+}
 function intelPage(s) {
   const box = section('我的情报');
   const list = new Map(s.intel);
@@ -656,10 +676,13 @@ function intelPage(s) {
   }
   for (const [id, clue] of list) {
     const won = s.debits?.some((d) => d[0] === id && d[3] === 'won');
+    if (s.managed && id === s.initial) {
+      add(box, 'p', '初始线索 · ' + clue);
+      continue;
+    }
     button(
       box,
-      '#' +
-        id +
+      (s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id) +
         ' ' +
         clue +
         ' · ' +
@@ -668,7 +691,7 @@ function intelPage(s) {
       true,
     );
   }
-  if (s.active) {
+  if (s.active && !s.managed) {
     const input = field(box, '输入情报编号');
     button(box, '打开编号', () => select(Number(input.value)));
   }
@@ -678,23 +701,46 @@ function intelPage(s) {
     );
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
+    else if (s.managed && (selected === s.initial || !list.has(selected)))
+      add(detail, 'p', '仅可验证本人通过联盟挑战获得的情报。');
+    else if (s.managed && s.debits?.some((d) => d[0] === selected))
+      add(detail, 'p', '本条已尝试，无法重复验证。');
     else if (s.active && s.station) {
       if (s.paired) {
-        add(detail, 'p', '已配对情报 #' + s.paired + '，请在主持人的验证台选择游戏。');
+        add(
+          detail,
+          'p',
+          '已配对情报 #' + s.paired + '，请在主持人的验证台选择游戏。',
+        );
         button(detail, '取消配对', () => sync('unpair'), true);
       } else if (s.pair?.item === selected) {
         add(detail, 'h2', '配对码 ' + s.pair.code);
-        add(detail, 'p', '在主持人的验证台输入此码。配对免费，正式开始才扣 1 分。');
+        add(
+          detail,
+          'p',
+          '在主持人的验证台输入此码。配对免费，正式开始才扣 1 分。',
+        );
         add(detail, 'strong').dataset.until = s.pair.until;
         button(detail, '取消配对', () => sync('unpair'), true);
       } else {
-        button(detail, '前往验证台 · 获取配对码', () => sync('pair', { item: selected }));
+        button(detail, '前往验证台 · 获取配对码', () =>
+          sync('pair', { item: selected }),
+        );
       }
     } else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
   }
-  const log = section('累计验证扣分 · ' + (s.debits?.length || 0) + ' 分');
+  const log = section(balance(s));
   for (const [id, , k, result] of s.debits || [])
-    add(log, 'p', '−1 · #' + id + ' ' + names[k] + ' ' + states[result]);
+    add(
+      log,
+      'p',
+      (s.managed && result === 'won' ? '+1 · #' : '−1 · #') +
+        id +
+        ' ' +
+        names[k] +
+        ' ' +
+        states[result],
+    );
 }
 function unread(id) {
   return (
@@ -778,12 +824,27 @@ function render(s) {
     if (!s.stop) {
       add(section('等待主持人开场'), 'p', '请核对身份，编号有误请联系主持人。');
     } else if (Date.parse(s.now) >= Date.parse(s.stop)) {
-      add(section('游戏已结束'), 'p', `累计验证扣分 ${s.debits?.length || 0} 分`);
+      const end = section('游戏已结束');
+      add(end, 'p', balance(s));
+      if (s.final) {
+        add(end, 'h2', '我的总分 · ' + Number(s.final.total).toFixed(2));
+        add(
+          end,
+          'p',
+          '联盟 ' +
+            (s.final.combination || '未匹配') +
+            ' · ' +
+            s.final.alliance +
+            ' 分　愿望 · ' +
+            s.final.wish_points +
+            ' 分',
+        );
+      }
     } else {
       add(section('规则说明'), 'p', '第 5 分钟开放联盟及个人验证。');
     }
   }
-  if (s.station && ['spot','cards'].includes(kind)) kind = null;
+  if (s.station && ['spot', 'cards'].includes(kind)) kind = null;
   if (kind && s.active) instructions(kind);
   else if (page === 'team') teamPage(s);
   else if (page === 'intel') intelPage(s);
@@ -829,11 +890,17 @@ function render(s) {
         'p',
         names[k] + ' · ' + { changed: '成员变动', ...states }[result],
       );
-    button(home, '退出本机', () => {
-      if (!confirm('退出后需重新领取入场码，确认退出？')) return;
-      if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
-      location.reload();
-    }, true);
+    button(
+      home,
+      '退出本机',
+      () => {
+        if (!confirm('退出后需重新领取入场码，确认退出？')) return;
+        if (localStorage.getItem('pact') === key)
+          localStorage.removeItem('pact');
+        location.reload();
+      },
+      true,
+    );
   }
   const nav = add(game, 'nav');
   for (const [to, title] of Object.entries(tabs)) {

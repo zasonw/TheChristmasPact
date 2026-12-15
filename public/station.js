@@ -69,6 +69,7 @@ $('help').onclick = () => {
 };
 function pairScreen() {
   kind = null;
+  if (state.waiting) return show('等待开场', '第 5 分钟开放配对');
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
   const field = add('input', '');
   field.placeholder = '8 位配对码';
@@ -77,6 +78,24 @@ function pairScreen() {
   action('确认配对', () => sync('pair', { code: field.value.trim() }));
 }
 function menu() {
+  if (!token) {
+    if (state.gift) {
+      kind = state.gift;
+      return details();
+    }
+    show(
+      '选择一个礼盒',
+      '玩家 ' +
+        code(state.n) +
+        ' · 情报 #' +
+        state.item +
+        ' · 选定后无法更换。示范免费。',
+    );
+    for (const label of ['🎁 雪花', '🎁 松枝'])
+      action(label, () => sync('pick', { label }));
+    action('取消配对', () => sync('clear'), true);
+    return;
+  }
   kind = null;
   show('选择验证游戏', '玩家 ' + code(state.n) + ' · 情报 #' + state.item);
   for (const k of state.rules.games) {
@@ -98,14 +117,20 @@ function details() {
   );
   action('试玩示范 · 免费', demo);
   action('准备正式验证', confirmCharge, true);
-  action('换个游戏', menu, true);
+  if (token) action('换个游戏', menu, true);
+  else action('取消配对', () => sync('clear'), true);
 }
 function confirmCharge() {
   show(
     '确认验证 #' + state.item,
     '玩家 ' + code(state.n) + ' · ' + games[kind].name,
   );
-  add('p', '开始即扣 1 分。答错或超时也会扣分。');
+  add(
+    'p',
+    token
+      ? '开始即扣 1 分。答错或超时也会扣分。'
+      : '开始扣 1 分。成功加 2 分，净赚 1 分。答错或超时净扣 1 分。',
+  );
   action('开始验证（−1分）', () => sync('start', { kind }));
   action('返回', details, true);
 }
@@ -162,7 +187,8 @@ function demo() {
         board(spot ? ['🎄', '🔔', '⭐'] : sample, 0, null, hints);
         action('再玩一次', demo, true);
         action('准备正式验证', confirmCharge);
-        action('换个游戏', menu, true);
+        if (token) action('换个游戏', menu, true);
+        else action('取消配对', () => sync('clear'), true);
       },
       hints,
     );
@@ -184,7 +210,15 @@ function render() {
         : r.state === 'expired'
           ? '时间到，验证失败'
           : '验证失败';
-    show(title, '本轮已扣 1 分。请回自己的手机查看记录。');
+    show(
+      title,
+      (!token && r.state === 'won' ? '本轮净赚 1 分。' : '本轮扣 1 分。') +
+        '请回自己的手机查看记录。',
+    );
+    const pair = state.pair;
+    setTimeout(() => {
+      if (state?.pair === pair && !state.idle) sync('clear');
+    }, 5000);
     action('结束 · 下一位', () => sync('clear'));
     return;
   }
@@ -248,8 +282,16 @@ async function sync(op = 'status', data = {}) {
     if (op !== 'status' || $('notice').textContent.startsWith('连接'))
       $('notice').textContent = '';
     state = snapshot;
+    if (state.lane)
+      document.querySelector('.tools strong').textContent =
+        '验证台 ' + state.lane;
     syncedAt = started;
-    const next = JSON.stringify([state.pair, state.round]);
+    const next = JSON.stringify([
+      state.pair,
+      state.round,
+      state.gift,
+      state.waiting,
+    ]);
     if (signature !== next || locked) {
       signature = next;
       locked = false;
