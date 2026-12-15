@@ -90,6 +90,8 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.ok((await resize(4, 5)).ok);
   const first = await redeem(cards[0].qr);
   assert.equal((await play(first.token)).n, 1);
+  assert.ok((await control('status')).people[0].wish);
+  assert.equal('wish' in (await play(first.token)), false);
   const next = await redeem(cards[0].pin);
   assert.equal(next.confirm, 1);
   const second = await redeem(cards[0].pin, next.proof);
@@ -102,6 +104,10 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.ok((await resize(5, 4)).error);
   assert.ok((await control('finish')).ok);
   assert.ok((await control('status')).finished);
+  const ended = await play(second.token);
+  assert.equal('wish' in ended, false);
+  assert.equal('wish_points' in ended.final, false);
+  assert.equal(typeof ended.final.total, 'number');
   const reset = await control('reset');
   assert.ok(reset.id && reset.id !== id);
   assert.deepEqual(await control('reset'), reset);

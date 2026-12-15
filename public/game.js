@@ -910,8 +910,6 @@ function render(s) {
             (s.final.combination || '未匹配') +
             ' · ' +
             s.final.alliance +
-            ' 分　愿望 · ' +
-            s.final.wish_points +
             ' 分',
         );
       }
@@ -932,15 +930,6 @@ function render(s) {
       'p',
       '初始情报 · ' +
         (s.intel.find((i) => i[0] === (s.initial ?? s.n))?.[1] ?? '等待分配'),
-    );
-    const wish = button(
-      home,
-      '查看秘密愿望',
-      () => {
-        wish.textContent = s.wish;
-        setTimeout(() => (wish.textContent = '查看秘密愿望'), 5000);
-      },
-      true,
     );
     if (s.active) {
       const team = section(
