@@ -913,8 +913,6 @@ function render(s) {
             ' 分',
         );
       }
-    } else {
-      add(section('规则说明'), 'p', '第 5 分钟开放联盟及个人验证。');
     }
   }
   if (s.station && ['spot', 'cards'].includes(kind)) kind = null;
