@@ -1,5 +1,23 @@
 import { code, parseCode } from './codes.js';
-import { request } from './supabase.js';
+import { request as legacy } from './supabase.js';
+import { api, exchange } from './access.js';
+const privateAccess = Symbol();
+const recovery = document.querySelector('#recovery');
+async function request(path, data, token) {
+  if (token !== privateAccess) return legacy(path, data, token);
+  const op = {
+    pact_moderator_session: 'session',
+    pact_moderator_roster: 'roster',
+    pact_trial_admin: 'trial',
+    pact_directory: 'directory',
+  }[path.split('/').pop()];
+  try {
+    return await api('admin', op, data);
+  } catch (e) {
+    if (e.cause === 403) signOut();
+    throw e;
+  }
+}
 
 const login = document.querySelector('#login');
 const moderatorConsole = document.querySelector('#console');
@@ -50,7 +68,9 @@ async function loadRoster(token, body = {}, saved = body.target_player) {
       if (n !== saved && input.value !== input.defaultValue) drafts.set(n, row);
     }
   }
-  playerList.replaceChildren(...players.map(p => drafts.get(p.number) || makePlayerRow(p)));
+  playerList.replaceChildren(
+    ...players.map((p) => drafts.get(p.number) || makePlayerRow(p)),
+  );
   filterPlayers();
   render();
 }
@@ -88,7 +108,8 @@ function makePlayerRow(player) {
             expected_points: player.points,
           });
         } catch (error) {
-          if (error.cause === 409) await loadRoster(accessToken, {}, player.number);
+          if (error.cause === 409)
+            await loadRoster(accessToken, {}, player.number);
           throw error;
         }
         message.textContent = `玩家 ${code(player.number)} 的积分已保存。`;
@@ -157,7 +178,8 @@ function render() {
   roster.hidden = !session.id;
   document.querySelector('#settings').hidden = !!session.started_at;
   const fixed = snapshot?.count && snapshot.game === session.id;
-  document.querySelector('#station').hidden = !stationAvailable || !fixed || phase === 'LOCKED';
+  document.querySelector('#station').hidden =
+    !stationAvailable || !fixed || phase === 'LOCKED';
   resizeRoster.hidden = !!fixed;
   playerList.hidden = !!fixed;
   document.querySelector('#setup').hidden = !!fixed || !!session.started_at;
@@ -171,8 +193,11 @@ function render() {
 let stationAvailable = false;
 async function checkStation(token) {
   try {
-    const result = await request('/rest/v1/rpc/pact_station',
-      { station_key: null, op: 'status' }, token);
+    const result = await request(
+      '/rest/v1/rpc/pact_station',
+      { station_key: null, op: 'status' },
+      token,
+    );
     if (token === accessToken && result?.error) stationAvailable = true;
   } catch {
     // Keep phone-only play available until the station migration is installed.
@@ -220,6 +245,7 @@ function signOut() {
   clearDirectory();
   moderatorConsole.hidden = true;
   login.hidden = false;
+  recovery.hidden = false;
 }
 
 async function run(button, work, errorMessage) {
@@ -307,7 +333,14 @@ start.addEventListener('click', () => {
   );
 });
 
-logout.addEventListener('click', () => {
+logout.addEventListener('click', async () => {
+  if (accessToken === privateAccess)
+    try {
+      await api('admin', 'logout');
+    } catch {
+      message.textContent = '未能退出，请重试';
+      return;
+    }
   signOut();
   message.textContent = '';
 });
@@ -391,7 +424,7 @@ function trialAdmin(button, op, slot) {
         const average =
           done.reduce((sum, entry) => sum + entry[2], 0) / done.length;
         const summary = document.createElement('p');
-        const rate = Math.round(100 * wins / done.length);
+        const rate = Math.round((100 * wins) / done.length);
         summary.textContent = `${gameNames[kind]} · 成功 ${wins}/${done.length} (${rate}%) · 平均 ${average.toFixed(1)} 秒`;
         trial.append(summary);
       }
@@ -400,8 +433,10 @@ function trialAdmin(button, op, slot) {
         line.dataset.player = row.n;
         const status = row.code ? '未入场' : row.online ? '在线' : '暂未连接';
         const team = row.team ? `联盟 ${row.team}` : '自由玩家';
-        const history = (row.history || []).map(([kind, state, time]) =>
-          `${gameNames[kind]} ${roundLabels[state] || state} ${time ?? '…'}s`);
+        const history = (row.history || []).map(
+          ([kind, state, time]) =>
+            `${gameNames[kind]} ${roundLabels[state] || state} ${time ?? '…'}s`,
+        );
         line.textContent = `${code(row.n)} · ${holders.get(row.n)} · ${status} · ${team} · 挑战 ${row.starts} 次 · 累计扣 ${row.cost} 分 ${history.join(' / ')}`;
         if (row.code) {
           const input = document.createElement('input');
@@ -467,11 +502,14 @@ const gameNames = {
 function filterPlayers() {
   const search = byId('player-search').value.trim();
   const number = parseCode(search);
-  const list = snapshot?.count && snapshot.game === session?.id ? trial : playerList;
+  const list =
+    snapshot?.count && snapshot.game === session?.id ? trial : playerList;
   const rows = list.querySelectorAll('[data-player]');
-  for (const row of rows) row.hidden = !!search && Number(row.dataset.player) !== number;
+  for (const row of rows)
+    row.hidden = !!search && Number(row.dataset.player) !== number;
   byId('lookup').hidden = !rows.length;
-  byId('no-match').hidden = !rows.length || !!list.querySelector('[data-player]:not([hidden])');
+  byId('no-match').hidden =
+    !rows.length || !!list.querySelector('[data-player]:not([hidden])');
 }
 byId('player-search').oninput = filterPlayers;
 async function refreshMonitor(token, game) {
@@ -491,9 +529,14 @@ async function refreshMonitor(token, game) {
     if (!data.count) return;
     const { count, missing, members, stock, held, issued, cost } = data;
     byId('overview').textContent = [
-      `已入场 ${count - missing.length}/${count}`, `未入场 ${missing.map(code).join('、') || '无'}`,
-      `已结盟 ${members}`, `自由玩家 ${count - members}`, `可用情报 ${stock - held}`,
-      `预留 ${held}`, `已发放 ${issued}`, `验证 ${cost} 次`,
+      `已入场 ${count - missing.length}/${count}`,
+      `未入场 ${missing.map(code).join('、') || '无'}`,
+      `已结盟 ${members}`,
+      `自由玩家 ${count - members}`,
+      `可用情报 ${stock - held}`,
+      `预留 ${held}`,
+      `已发放 ${issued}`,
+      `验证 ${cost} 次`,
     ].join(' · ');
     byId('invitations').replaceChildren();
     for (const [sender, n, status, count, size] of data.requests || []) {
@@ -539,17 +582,29 @@ function drawProgress() {
           : solo && elapsed < snapshot.rules.watch * 1000
             ? '看题'
             : '作答';
-    const progress = r.state === 'waiting'
-      ? `已准备 ${r.ready.length}/${r.members.length} · 未准备 ${r.members.filter(n => !r.ready.includes(n)).map(code).join('、')}`
-      : `已提交 ${r.submitted.map(code).join('、') || '无'}`;
+    const progress =
+      r.state === 'waiting'
+        ? `已准备 ${r.ready.length}/${r.members.length} · 未准备 ${r.members
+            .filter((n) => !r.ready.includes(n))
+            .map(code)
+            .join('、')}`
+        : `已提交 ${r.submitted.map(code).join('、') || '无'}`;
     const result = live
       ? `剩余 ${Math.max(0, Math.ceil((Date.parse(r.end) - now) / 1000))} 秒`
       : `发放 ${r.reward} 人`;
     line.textContent = [
-      r.id.slice(0, 8), r.demo && '示范', gameNames[r.kind], phase,
-      `成员 ${r.members.map(code).join('、')}`, `发起 ${code(r.leader)}`, progress, result,
+      r.id.slice(0, 8),
+      r.demo && '示范',
+      gameNames[r.kind],
+      phase,
+      `成员 ${r.members.map(code).join('、')}`,
+      `发起 ${code(r.leader)}`,
+      progress,
+      result,
       solo && !r.demo && '扣 1 分',
-    ].filter(Boolean).join(' · ');
+    ]
+      .filter(Boolean)
+      .join(' · ');
     byId('progress').append(line);
   }
 }
@@ -816,11 +871,62 @@ async function loadDirectory(game, fields = {}, hidden = false) {
 byId('directory').onclick = (e) =>
   run(e.target, () => loadDirectory(session.id), directoryError);
 document.querySelector('#station').onclick = (event) => {
-  if (!session || !confirm('本场个人验证将转到这台设备。原验证台会失效，返回后台需重新登录。')) return;
-  run(event.currentTarget, async () => {
-    const token = await request('/rest/v1/rpc/pact_start_station', { game: session.id }, accessToken);
-    sessionStorage.setItem('verificationStation', token);
-    signOut();
-    location.replace('./station.html');
-  }, () => '无法开启验证台，请等待手机验证结束，并确认场次仍开放。');
+  if (accessToken === privateAccess) {
+    if (
+      !confirm('生成本场验证台链接？原台链接将失效。请只在受控验证设备打开。')
+    )
+      return;
+    return run(
+      event.currentTarget,
+      async () => {
+        const result = await api('admin', 'station-issue', {
+          sessionId: session.id,
+        });
+        if (!result.key) throw Error();
+        prompt(
+          '请立即复制私密链接，只显示一次',
+          new URL('./station.html#key=' + result.key, location.href).href,
+        );
+      },
+      () => '生成失败，请检查场次状态。',
+    );
+  }
+  if (
+    !session ||
+    !confirm('本场个人验证将转到这台设备。原验证台会失效，返回后台需重新登录。')
+  )
+    return;
+  run(
+    event.currentTarget,
+    async () => {
+      const token = await request(
+        '/rest/v1/rpc/pact_start_station',
+        { game: session.id },
+        accessToken,
+      );
+      sessionStorage.setItem('verificationStation', token);
+      signOut();
+      location.replace('./station.html');
+    },
+    () => '无法开启验证台，请等待手机验证结束，并确认场次仍开放。',
+  );
 };
+
+async function resume() {
+  try {
+    await exchange('admin');
+    accessToken = privateAccess;
+    stationAvailable = true;
+    await loadSession(privateAccess);
+    recovery.hidden = true;
+    moderatorConsole.hidden = false;
+  } catch (e) {
+    signOut();
+    message.textContent =
+      e.cause === 403
+        ? '请使用有效的主持人私密链接。'
+        : '无法连接主持人服务，请刷新重试。';
+  }
+}
+addEventListener('pagehide', signOut);
+resume();

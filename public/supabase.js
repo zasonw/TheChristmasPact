@@ -1,5 +1,5 @@
-const supabaseUrl = 'https://piycsxltklqtkottkzta.supabase.co';
-const publishableKey = 'sb_publishable_zL3wf2c0LfFIujxnBsL6wA_vXR3IgzI';
+export const supabaseUrl = 'https://piycsxltklqtkottkzta.supabase.co';
+export const publishableKey = 'sb_publishable_zL3wf2c0LfFIujxnBsL6wA_vXR3IgzI';
 
 export async function request(path, body, token) {
   const headers = { apikey: publishableKey, 'Content-Type': 'application/json' };

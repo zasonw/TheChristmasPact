@@ -1,8 +1,10 @@
+import { api, exchange } from './access.js';
 import { code } from './codes.js';
 import { request } from './supabase.js';
 
 const $ = (id) => document.getElementById(id);
 const panel = $('panel');
+if (location.hash) sessionStorage.removeItem('verificationStation');
 const token = sessionStorage.getItem('verificationStation');
 const games = {
   spot: {
@@ -73,8 +75,6 @@ function pairScreen() {
   field.autocomplete = 'off';
   field.maxLength = 8;
   action('确认配对', () => sync('pair', { code: field.value.trim() }));
-  const link = add('a', '返回主持人登录');
-  link.href = './admin.html';
 }
 function menu() {
   kind = null;
@@ -228,18 +228,19 @@ async function sync(op = 'status', data = {}) {
   busy = true;
   const started = performance.now();
   try {
-    const snapshot = await request('/rest/v1/rpc/pact_station', {
-      station_key: token,
-      op,
-      data: { pair: state?.pair, ...data },
-    });
+    const snapshot = !token
+      ? await api('station', op, { pair: state?.pair, ...data })
+      : await request('/rest/v1/rpc/pact_station', {
+          station_key: token,
+          op,
+          data: { pair: state?.pair, ...data },
+        });
     if (snapshot.error) {
       $('notice').textContent = snapshot.error;
       if (op === 'status') {
         state = null;
         signature = null;
         show('验证台不可用');
-        add('a', '重新登录').href = './admin.html';
       }
       return;
     }
@@ -257,17 +258,19 @@ async function sync(op = 'status', data = {}) {
       render();
     }
     tick();
-  } catch {
+  } catch (e) {
+    if (e.cause === 403) {
+      state = null;
+      show('链接已失效或无法使用，请联系负责人');
+      return;
+    }
     $('notice').textContent = '连接中，正在恢复本轮状态…';
   } finally {
     busy = false;
-    if (
-      !state &&
-      token &&
-      !signature &&
-      $('notice').textContent.startsWith('连接')
-    ) {
+    if (!state && !signature && $('notice').textContent.startsWith('连接')) {
       nextPoll = setTimeout(() => sync(), 1500);
+    } else if (state?.idle && !token) {
+      nextPoll = setTimeout(() => sync(), 5000);
     } else if (state && !state.idle) {
       const delay =
         queuedAnswer || locked
@@ -289,8 +292,6 @@ document.addEventListener('visibilitychange', () => {
     sync();
   }
 });
-if (token) sync();
-else {
-  show('请先由主持人开启验证台');
-  add('a', '主持人登录').href = './admin.html';
-}
+exchange('station')
+  .then(() => sync())
+  .catch(() => show('链接已失效或无法使用，请联系负责人'));
