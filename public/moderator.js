@@ -151,6 +151,11 @@ async function run(op, fields = {}, after, route = 'control') {
       logout('请使用专属链接打开');
       return;
     }
+    if (op === 'setRoster') {
+      modal.close();
+      alert('人数未更改。请检查是否有新玩家入场、游戏已开始或网络中断。');
+      return;
+    }
     alert('操作未完成，请检查场次、输入和网络后重试。');
   } finally {
     busy = false;
@@ -240,6 +245,31 @@ function person(r) {
       'danger',
     );
   }
+}
+function editRoster() {
+  popup('本场人数');
+  const expected = state.rosterLimit;
+  const min = Math.max(2, ...state.people.filter(r => r.entered).map(r => r.n));
+  const max = state.count;
+  const input = el(el(body, 'label', '玩家人数（' + min + '–' + max + '）'), 'input');
+  input.type = 'number';
+  input.inputMode = 'numeric';
+  input.required = true;
+  input.min = min;
+  input.max = max;
+  input.value = expected;
+  const preview = line(body, '');
+  input.oninput = () => {
+    preview.textContent = input.validity.valid
+      ? '本场使用 P01 至 ' + code(input.valueAsNumber) + '。暂停的卡片仍会停用。'
+      : '请输入 ' + min + ' 至 ' + max + ' 之间的整数。';
+  };
+  input.oninput();
+  line(body, '其余卡片暂不入场，二维码、六位码和备注都保留。重置游戏后沿用此人数。');
+  if (min > 2) line(body, code(min) + ' 已入场，不能移除已入场的玩家。');
+  button(body, '保存人数', () => {
+    if (input.reportValidity()) run('setRoster', { n: input.valueAsNumber, expected });
+  }, '');
 }
 function configure() {
   popup('试玩设置');
@@ -332,6 +362,8 @@ function render() {
         ' 次',
     );
     line(box, '秘密情报剩余 ' + m.stock + '　预留 ' + m.held);
+    if (!state.start && state.count && state.rosterLimit != null)
+      button(box, '本场人数 · ' + state.rosterLimit + ' 人', editRoster);
     if (!state.start) button(box, '试玩设置', configure);
     if (!state.count && !state.start)
       button(
