@@ -40,6 +40,10 @@ function randomKey() {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/') {
+      url.pathname = '/index.html';
+      return env.ASSETS.fetch(new Request(url, req));
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     const headers = new Headers({
       'Cache-Control': 'private, no-store',

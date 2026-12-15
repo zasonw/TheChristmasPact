@@ -174,7 +174,7 @@ function makeBatch(n, count) {
   const html = cards
     .map((c, i) => {
       const image = qr(0, 'M');
-      image.addData(location.origin + '/#card=' + c.qr);
+      image.addData(location.origin + '/index.html#card=' + c.qr);
       image.make();
       return (
         '<article><strong>圣诞密约　' +
