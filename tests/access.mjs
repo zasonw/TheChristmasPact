@@ -66,7 +66,16 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   await db.exec(`update pact_admin.sessions set started_at=now()-interval '6 minutes';
 update pact_admin.intel set owners=array[1,2] where num=5;
 insert into pact_admin.rounds(sid,team,members,leader,kind,demo,state,item) select id,gen_random_uuid(),array[1,2],1,'split',false,'won',5 from pact_admin.sessions;`);
-  assert.ok((await play(2, 'pair', { item: 5 })).error);
+  assert.deepEqual(await play(2, 'lookup', { item: 5 }), { ok: true });
+  for (const item of [103, 6, '5%']) {
+    assert.equal(
+      (await play(2, 'lookup', { item })).error,
+      '这个编号目前无法验证',
+    );
+    assert.ok((await play(2, 'pair', { item })).error);
+  }
+  assert.equal((await play(2)).debits, null);
+  assert.equal((await play(2)).intel.length, 1);
   for (const i of [0, 1]) {
     assert.ok((await play(i, 'pair', { item: 5 })).ok);
     const { pair } = await station(i, 'pair', {
@@ -89,6 +98,23 @@ insert into pact_admin.rounds(sid,team,members,leader,kind,demo,state,item) sele
       .ok,
   );
   assert.ok(!JSON.stringify(await play(0)).includes('private'));
+  await db.exec(`update pact_admin.rounds set state=case when leader=1 then 'won' else 'expired' end where team is null;
+  update pact_admin.stations set valid_until=now()-interval '1 minute';`);
+  for (const i of [0, 1]) assert.ok((await play(i, 'pair', { item: 5 })).error);
+  assert.ok((await play(2, 'pair', { item: 5 })).ok);
+  const third = await station(1, 'pair', { code: (await play(2)).pair.code });
+  assert.equal(third.n, 3);
+  const { gift } = await station(1, 'pick', { pair: third.pair });
+  assert.equal(
+    (await station(1, 'start', { pair: third.pair, kind: gift })).round.state,
+    'playing',
+  );
+  assert.equal((await play(2)).intel.length, 1);
+  assert.equal((await play(2)).debits[0][4], null);
+  assert.deepEqual(
+    await sql('select owners v from pact_admin.intel where num=5'),
+    [1, 2],
+  );
   await db.exec(`update pact_admin.sessions set started_at=now()-interval '29 minutes';
 update pact_admin.identities set team=(select team from pact_admin.identities where n=1) where n=2;
 update pact_admin.identities set team=(select team from pact_admin.identities where n=3) where n=4;
@@ -96,11 +122,11 @@ update pact_admin.rounds set state=case when leader=1 then 'won' else 'expired' 
   const results = await host('trial', { op: 'results', game: id });
   assert.deepEqual(
     results.map((r) => r.total),
-    [13, 12, 12, 11],
+    [13, 12, 11, 11],
   );
   assert.deepEqual(
     results.map((r) => r.rank_no),
-    [1, 2, 2, 4],
+    [1, 2, 3, 3],
   );
   assert.deepEqual(await host('trial', { op: 'results', game: id }), results);
   assert.equal((await play(0)).final.total, 13);

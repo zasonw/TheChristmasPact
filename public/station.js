@@ -87,8 +87,8 @@ function menu() {
       '选择一个礼盒',
       '玩家 ' +
         code(state.n) +
-        ' · 情报 #' +
-        state.item +
+        ' · 情报 I-' +
+        String(state.item).padStart(3, '0') +
         ' · 选定后无法更换。示范免费。',
     );
     for (const label of ['🎁 雪花', '🎁 松枝'])
@@ -122,7 +122,8 @@ function details() {
 }
 function confirmCharge() {
   show(
-    '确认验证 #' + state.item,
+    '确认验证 ' +
+      (token ? '#' + state.item : 'I-' + String(state.item).padStart(3, '0')),
     '玩家 ' + code(state.n) + ' · ' + games[kind].name,
   );
   add(

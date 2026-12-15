@@ -95,8 +95,13 @@ async function sync(op = 'status', data) {
         const submit = game.querySelector('.submit');
         if (submit) submit.disabled = true;
       }
-      notice.textContent =
-        (await rpc(op, data)).error || (op === 'invite' ? '邀请已发送' : '');
+      const reply = await rpc(op, data);
+      notice.textContent = reply.error || (op === 'invite' ? '邀请已发送' : '');
+      if (op === 'lookup' && page === 'intel') {
+        selected = reply.ok ? data.item : null;
+        navigate('intel');
+        notice.textContent = reply.error || '';
+      }
       if (op === 'answer') {
         sessionStorage.removeItem(storeKey('retry'));
         previous = null;
@@ -571,7 +576,11 @@ function challenge(r, n) {
       add(
         box,
         'p',
-        '#' + r.item + ' ' + state.intel.find((i) => i[0] === r.item)[1],
+        (state.managed
+          ? 'I-' + String(r.item).padStart(3, '0')
+          : '#' + r.item) +
+          ' ' +
+          state.intel.find((i) => i[0] === r.item)[1],
       );
       button(box, '查看我的情报', () => navigate('intel'));
     }
@@ -662,7 +671,38 @@ function balance(s) {
 }
 function intelPage(s) {
   const box = section('我的情报');
+  const label = (id) =>
+    s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id;
+  const remaining = Math.max(
+    0,
+    Math.min(3, s.rules.checks) - (s.debits?.length || 0),
+  );
   const list = new Map(s.intel);
+  if (s.managed && s.active) {
+    add(
+      box,
+      'p',
+      '剩余验证 ' +
+        remaining +
+        ' 次 · 每人每条仅一次。可输入别人分享的本场编号，查询和配对免费。',
+    );
+    const input = field(box, '输入情报编号');
+    input.inputMode = 'text';
+    input.placeholder = 'I-003 或 003';
+    input.autocomplete = 'off';
+    const lookup = () => {
+      const match = /^(?:I-)?([0-9]{3})$/i.exec(input.value.trim());
+      if (!match || !Number(match[1])) {
+        notice.textContent = '请输入完整编号，例如 I-003';
+        return;
+      }
+      sync('lookup', { item: Number(match[1]) });
+    };
+    button(box, '查询编号', lookup);
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') lookup();
+    };
+  }
   for (const [id, clue, , result] of s.debits || [])
     if (result === 'won') list.set(id, clue);
   function select(id) {
@@ -674,6 +714,7 @@ function intelPage(s) {
     localStorage.setItem(storeKey('read' + id), '1');
     navigate('intel');
   }
+  if (selected && s.managed) showDetail();
   for (const [id, clue] of list) {
     const won = s.debits?.some((d) => d[0] === id && d[3] === 'won');
     if (s.managed && id === s.initial) {
@@ -686,7 +727,13 @@ function intelPage(s) {
         ' ' +
         clue +
         ' · ' +
-        (won ? '查看结果' : unread(id) ? '新获得' : '未经验证'),
+        (won
+          ? '查看结果'
+          : s.managed && s.debits?.some((d) => d[0] === id)
+            ? '本条已尝试'
+            : unread(id)
+              ? '新获得'
+              : '未经验证'),
       () => select(id),
       true,
     );
@@ -695,22 +742,24 @@ function intelPage(s) {
     const input = field(box, '输入情报编号');
     button(box, '打开编号', () => select(Number(input.value)));
   }
-  if (selected) {
+  if (selected && !s.managed) showDetail();
+  function showDetail() {
     const detail = section(
-      '#' + selected + ' ' + (list.get(selected) || '转述情报'),
+      label(selected) + ' ' + (list.get(selected) || '转述情报'),
     );
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
-    else if (s.managed && (selected === s.initial || !list.has(selected)))
-      add(detail, 'p', '仅可验证本人通过联盟挑战获得的情报。');
+    else if (s.managed && selected === s.initial)
+      add(detail, 'p', '初始情报无法验证。');
     else if (s.managed && s.debits?.some((d) => d[0] === selected))
       add(detail, 'p', '本条已尝试，无法重复验证。');
+    else if (s.managed && !remaining) add(detail, 'p', '验证次数已用完');
     else if (s.active && s.station) {
       if (s.paired) {
         add(
           detail,
           'p',
-          '已配对情报 #' + s.paired + '，请在主持人的验证台选择游戏。',
+          '已配对情报 ' + label(s.paired) + '，请在主持人的验证台选择游戏。',
         );
         button(detail, '取消配对', () => sync('unpair'), true);
       } else if (s.pair?.item === selected) {

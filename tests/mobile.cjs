@@ -87,6 +87,28 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       page.on('dialog', (d) => d.accept());
       return page;
     }
+    if (process.env.SHARED_CLUE_TEST) {
+      await db.exec(`insert into pact_admin.stations(sid,managed) select id,true from pact_admin.sessions;
+        update pact_admin.intel set owners=array[1,2] where num=5;
+        insert into pact_admin.rounds(sid,team,members,leader,kind,demo,state,item)
+        select id,gen_random_uuid(),array[1,2],1,'split',false,'won',5 from pact_admin.sessions;`);
+      const third = await phone(2);
+      const click = (text) => third.getByText(text, { exact: true }).click();
+      await click('情报');
+      const input = third.getByPlaceholder('I-003 或 003');
+      await input.fill('I-006');
+      await click('查询编号');
+      await third.getByText('这个编号目前无法验证').waitFor();
+      await input.fill('I-005');
+      await click('查询编号');
+      await third.getByText('I-005 转述情报').waitFor();
+      await click('前往验证台 · 获取配对码');
+      await third.getByText(/^配对码 [0-9]{8}$/).waitFor();
+      if (await sql('select count(*)::int v from pact_admin.debits'))
+        throw Error('early debit');
+      console.log('Shared clue lookup and pairing PASS');
+      return;
+    }
     const [page, b, c] = await Promise.all([0, 1, 2].map(phone));
     const click = (page, text) => page.getByText(text, { exact: true }).click();
     await click(page, '联盟');
