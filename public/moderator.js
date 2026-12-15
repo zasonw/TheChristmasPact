@@ -86,7 +86,9 @@ function tick() {
   if (!state) return;
   const t = elapsed(),
     end = state.duration * 60,
-    left = Math.ceil(t < 300 ? 300 - t : end - t);
+    briefing = t >= 0 && t < 300 && !state.briefingEndedAt && !state.finished,
+    left = Math.ceil(briefing ? 300 - t : end - t);
+  if ($('endBriefing')) $('endBriefing').hidden = !briefing;
   $('clock').textContent =
     t < 0
       ? state.admission
@@ -94,7 +96,7 @@ function tick() {
         : '等待开放'
       : state.finished || t >= end
         ? '已锁定'
-        : (t < 300 ? '讲解 ' : '剩余 ') +
+        : (briefing ? '讲解 ' : '剩余 ') +
           Math.floor(left / 60) +
           ':' +
           String(left % 60).padStart(2, '0');
@@ -413,10 +415,20 @@ function render() {
           },
           '',
         );
+      if (state.start && !state.finished && state.briefingEndedAt === null && elapsed() < 300)
+        button(
+          box,
+          '结束讲解，立即开玩',
+          () => {
+            if (confirm('立即开放联盟与个人验证？本场结束时间不变。'))
+              run('endBriefing');
+          },
+          '',
+        ).id = 'endBriefing';
       if (state.start && !state.finished && elapsed() < state.duration * 60)
         button(
           box,
-          '提前结束',
+          '提前结束游戏',
           () => {
             if (
               confirm(

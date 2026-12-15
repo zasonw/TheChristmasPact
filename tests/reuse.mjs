@@ -100,10 +100,28 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   await control('note', { n: 1, note: 'only host' });
   assert.equal((await control('status')).people[0].note, 'only host');
   assert.ok(!JSON.stringify(await play(second.token)).includes('only host'));
+  assert.ok((await control('endBriefing')).error);
   assert.ok((await control('start')).ok);
+  const briefing = await play(second.token);
+  assert.equal(briefing.active, false);
+  assert.equal((await control('status')).briefingEndedAt, null);
+  assert.ok((await call('station', '1', 'status')).waiting);
+  assert.ok((await control('endBriefing')).ok);
+  const early = (await control('status')).briefingEndedAt;
+  assert.ok(early);
+  assert.ok((await control('endBriefing')).ok);
+  assert.equal((await control('status')).briefingEndedAt, early);
+  const active = await play(second.token);
+  assert.equal(active.active, true);
+  assert.equal(active.stop, briefing.stop);
+  for (const lane of ['1','2']) {
+    const desk = await call('station', lane, 'status');
+    assert.ok(!desk.waiting && !desk.error);
+  }
   assert.ok((await resize(5, 4)).error);
   assert.ok((await control('finish')).ok);
   assert.ok((await control('status')).finished);
+  assert.ok((await control('endBriefing')).error);
   const ended = await play(second.token);
   assert.equal('wish' in ended, false);
   assert.equal('wish_points' in ended.final, false);
@@ -117,6 +135,7 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   const state = await control('status');
   assert.equal(state.people[0].note, '');
   assert.equal(state.admission, false);
+  assert.equal(state.briefingEndedAt, null);
   assert.equal(state.rosterLimit, 4);
   assert.equal(state.count, 5);
   assert.equal(state.people.length, 4);

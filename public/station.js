@@ -70,7 +70,7 @@ $('help').onclick = () => {
 function pairScreen() {
   kind = null;
   if (state.ended) return show('本场已结束', '等待主持人重置');
-  if (state.waiting) return show('等待开场', '第 5 分钟开放配对');
+  if (state.waiting) return show('等待开场', '主持人结束讲解后即可配对');
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
   const field = add('input', '');
   field.placeholder = '8 位配对码';
