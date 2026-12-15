@@ -132,10 +132,17 @@ insert into pact_admin.rounds(sid,team,members,leader,kind,demo,state,item) sele
     await sql('select owners v from pact_admin.intel where num=5'),
     [1, 2],
   );
-  await db.exec(`update pact_admin.sessions set started_at=now()-interval '29 minutes';
+  await db.exec(`
 update pact_admin.identities set team=(select team from pact_admin.identities where n=1) where n=2;
 update pact_admin.identities set team=(select team from pact_admin.identities where n=3) where n=4;
-update pact_admin.rounds set state=case when leader=1 then 'won' else 'expired' end where team is null;`);
+`);
+  const finish = () => host('session', { action: 'finish', session_id: id });
+  const ended = await finish();
+  assert.equal(ended.phase, 'LOCKED', JSON.stringify(ended));
+  assert.equal((await finish()).lock_at, ended.lock_at);
+  assert.equal((await station(1, 'status')).ended, true);
+  assert.equal((await play(2)).active, false);
+  assert.ok((await play(0, 'pair', { item: 5 })).error);
   const results = await host('trial', { op: 'results', game: id });
   assert.deepEqual(
     results.map((r) => r.total),
@@ -148,6 +155,23 @@ update pact_admin.rounds set state=case when leader=1 then 'won' else 'expired' 
   assert.deepEqual(await host('trial', { op: 'results', game: id }), results);
   assert.equal((await play(0)).final.total, 13);
   assert.equal((await play(0)).final.rank_no, undefined);
+  const fresh = await host('session', {
+    action: 'create',
+    session_title: 'New game',
+  });
+  assert.equal(fresh.phase, 'LOBBY');
+  const briefing = await host('session', {
+    action: 'start',
+    session_id: fresh.id,
+  });
+  assert.equal(
+    Date.parse(briefing.lock_at) - Date.parse(briefing.started_at),
+    35 * 60000,
+  );
+  assert.equal(
+    (await host('session', { action: 'finish', session_id: fresh.id })).phase,
+    'LOCKED',
+  );
   console.log('PASS');
 } finally {
   await db.close();

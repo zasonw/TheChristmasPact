@@ -71,6 +71,10 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.ok((await redeem(cards[0].pin)).error);
   assert.ok((await control('init', { cards })).ok);
   assert.equal((await control('status')).people.length, 5);
+  await control('configure', {
+    duration: 28,
+    settings: (await control('status')).monitor.rules,
+  });
   assert.ok((await control('open')).ok);
   const first = await redeem(cards[0].qr);
   assert.equal((await play(first.token)).n, 1);
@@ -83,6 +87,8 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.equal((await control('status')).people[0].note, 'only host');
   assert.ok(!JSON.stringify(await play(second.token)).includes('only host'));
   assert.ok((await control('start')).ok);
+  assert.ok((await control('finish')).ok);
+  assert.ok((await control('status')).finished);
   const reset = await control('reset');
   assert.ok(reset.id && reset.id !== id);
   assert.deepEqual(await control('reset'), reset);
@@ -92,6 +98,7 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   const state = await control('status');
   assert.equal(state.people[0].note, '');
   assert.equal(state.admission, false);
+  assert.equal(state.duration, 28);
   for (const k of ['1', '2']) {
     assert.equal((await call('station', k, 'status', {})).sessionId, reset.id);
     assert.ok(

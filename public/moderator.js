@@ -85,20 +85,23 @@ function elapsed() {
 function tick() {
   if (!state) return;
   const t = elapsed(),
-    left = Math.ceil(t < 300 ? 300 - t : 1680 - t);
+    end = state.duration * 60,
+    left = Math.ceil(t < 300 ? 300 - t : end - t);
   $('clock').textContent =
     t < 0
       ? state.admission
         ? '开放入场'
         : '等待开放'
-      : t >= 1680
+      : state.finished || t >= end
         ? '已锁定'
         : (t < 300 ? '讲解 ' : '剩余 ') +
           Math.floor(left / 60) +
           ':' +
           String(left % 60).padStart(2, '0');
   $('alert').textContent =
-    t >= 1560 && t < 1680 ? '请提醒玩家确认盟友，28:00 自动锁定。' : '';
+    t >= end - 120 && t < end && !state.finished
+      ? '请提醒玩家确认盟友，即将自动锁定。'
+      : '';
 }
 setInterval(tick, 250);
 async function refresh() {
@@ -241,6 +244,9 @@ function person(r) {
 function configure() {
   popup('试玩设置');
   const settings = { ...state.monitor.rules };
+  const duration = el(el(body, 'label', '本场时长　'), 'select');
+  for (const n of [28, 35])
+    duration.add(new Option(n + ' 分钟', n, false, n === state.duration));
   const inputs = {};
   for (const [k, v] of Object.entries({
     starts: '联盟开始次数',
@@ -278,7 +284,7 @@ function configure() {
         !settings.games.some((k) => ['split', 'order'].includes(k))
       )
         return alert('请至少选择一个联盟游戏和一个个人游戏。');
-      run('configure', { settings });
+      run('configure', { settings, duration: Number(duration.value) });
     },
     '',
   );
@@ -327,7 +333,7 @@ function render() {
     );
     line(box, '秘密情报剩余 ' + m.stock + '　预留 ' + m.held);
     if (!state.start) button(box, '试玩设置', configure);
-    if (!state.count)
+    if (!state.count && !state.start)
       button(
         box,
         '初始化玩家卡',
@@ -355,7 +361,8 @@ function render() {
         '',
       );
     else {
-      if (!state.admission) button(box, '开放入场', () => run('open'), '');
+      if (!state.admission && !state.start)
+        button(box, '开放入场', () => run('open'), '');
       else if (!state.start)
         button(
           box,
@@ -373,6 +380,25 @@ function render() {
               run('start');
           },
           '',
+        );
+      if (state.start && !state.finished && elapsed() < state.duration * 60)
+        button(
+          box,
+          '提前结束',
+          () => {
+            if (
+              confirm(
+                '立即结束本场并保留结果？未完成的挑战将结束，已开始的验证仍扣分。',
+              )
+            )
+              run('finish');
+          },
+          'danger',
+        );
+      if (!state.count)
+        line(
+          box,
+          '本场沿用旧入场方式。请在下一场开始前重置游戏并初始化玩家卡。',
         );
       button(
         box,
@@ -392,7 +418,9 @@ function render() {
     const tips = section('现场提示');
     line(
       tips,
-      '① 用玩家编号邀请队友。② 验证成功净赚 1 分，失败扣 1 分。③ 第 28 分钟锁定联盟。',
+      '① 用玩家编号邀请队友。② 验证成功净赚 1 分，失败扣 1 分。③ 第 ' +
+        state.duration +
+        ' 分钟锁定联盟。',
     );
     for (const lane of ['A', 'B']) line(tips, deskText(lane));
     line(
@@ -498,7 +526,7 @@ function render() {
     }
   } else {
     const box = section('内部排名 · 仅主持人可见');
-    if (!state.results?.length) line(box, '第 28 分钟锁定后显示结算结果。');
+    if (!state.results?.length) line(box, '本场锁定后显示结算结果。');
     for (const r of state.results || [])
       line(
         box,

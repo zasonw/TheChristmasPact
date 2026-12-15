@@ -65,7 +65,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
   assert.equal(state.intel[0][0], 7);
   assert.doesNotMatch(JSON.stringify(state), /Taylor|Robin/);
   await db.exec(
-    "update pact_admin.sessions set started_at=now()-interval '29 minutes'",
+    "update pact_admin.sessions set started_at=now()-interval '36 minutes'",
   );
   await assert.rejects(() => directory('append', null, null, 'Locked'));
   game = await setup();

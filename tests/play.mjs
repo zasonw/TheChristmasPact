@@ -212,7 +212,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
   const last = (await play(4)).round;
   for (const n of [4, 3]) await play(n, 'ready', { id: last.id });
   assert.equal((await play(4)).round.state, 'playing');
-  await clock(27.9);
+  await clock(34.9);
   assert.equal(
     (
       await play(4, 'open', {
@@ -224,7 +224,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     '剩余时间不足',
   );
   assert.equal((await play(4)).debits, null);
-  await clock(29);
+  await clock(36);
   await db.exec('select pact_admin.sweep()');
   assert.equal((await play(1)).round.state, 'expired');
   assert.equal((await play(4)).round.state, 'expired');
