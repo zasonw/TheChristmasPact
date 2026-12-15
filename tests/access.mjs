@@ -89,7 +89,24 @@ insert into pact_admin.rounds(sid,team,members,leader,kind,demo,state,item) sele
     assert.equal(start.round?.state, 'playing', JSON.stringify(start));
     assert.ok((await station(i, 'start', { pair, kind: gift })).error);
     assert.equal((await play(i)).debits.length, 1);
+    assert.equal(
+      await sql(
+        'select claimed_item v from pact_admin.debits where n=$1',
+        i + 1,
+      ),
+      5,
+    );
   }
+  // Even a second, distinct attempt ID cannot take the same player's claim.
+  await assert.rejects(
+    db.exec(`with duplicate as (
+    insert into pact_admin.rounds(sid,members,leader,kind,demo,item)
+    select sid,members,leader,kind,false,item from pact_admin.rounds
+    where team is null and leader=1 returning id,sid,leader
+  ) insert into pact_admin.debits(attempt,sid,n,nonce)
+    select id,sid,leader,gen_random_uuid() from duplicate`),
+    (e) => e.constraint === 'verification_claim',
+  );
   await host('station-close', { lane: 'A', sessionId: id });
   assert.ok((await station(0, 'status')).error);
   assert.equal((await station(1, 'status')).n, 2);
