@@ -165,14 +165,14 @@ function tick() {
     Math.max(0, Math.ceil((Date.parse(end) - now) / 1000));
   if ($('clockGame') && state.stop) {
     const seconds = remaining(state.stop);
-    const left = seconds > 1380 ? seconds - 1380 : seconds;
+    const left = seconds;
     $('clockGame').textContent =
-      (seconds > 1380 ? '距开放 ' : '游戏剩余 ') +
+      '距结束 ' +
       Math.floor(left / 60) +
       ':' +
       String(left % 60).padStart(2, '0');
     $('warning').textContent =
-      seconds <= 120 && seconds ? '请确认当前盟友，28:00 自动锁定' : '';
+      seconds <= 120 && seconds ? '请确认当前盟友，即将自动锁定' : '';
     for (const el of game.querySelectorAll('[data-until]'))
       el.textContent = ' · ' + remaining(el.dataset.until) + ' 秒';
     for (const el of game.querySelectorAll('[data-required]'))

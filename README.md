@@ -17,7 +17,7 @@ Only allowlisted users can view or operate sessions. The database stores the sta
 2. Enter the number of players (1–200) and save. Share each numbered player's individual score link with that player.
 3. Enter a player's new point total and save. Their page refreshes every five seconds while open. Scores can be negative and support two decimal places.
 
-Reducing the count disables links above the new count. Increasing it restores those slots with their original links and scores. The server freezes roster and score changes at minute 28, and players can still read their final saved totals.
+Reducing the count disables links above the new count. Increasing it restores those slots with their original links and scores. The server freezes roster and score changes at minute 35 or immediately after the host confirms an early finish, and players can still read their final saved totals.
 
 Each player link is a private read-only credential. It reveals the session title, player number, and that player's manually entered total.
 
@@ -31,7 +31,7 @@ Each player link is a private read-only credential. It reveals the session title
 
 1. 主持人建立新场次，保存至少三人，点「分配测试身份」。此后可在身份管理追加玩家，不能缩减人数。普通积分场跳过本步骤。
 2. 私下向每人发放各自的游戏链接。链接片段是一次性入场码，兑换后本浏览器保存凭证。退出本机会清除凭证，换机或遗失时需主持人撤销重发。避免共用浏览器。积分链接独立。
-3. 开场后 05:00 至 28:00 可操作。1 号邀请 2 号，2 号确认，3 号检查无法查看队友信息。每款先示范、重玩，再跳过示范进入正式局。核对示范不产生扣款、次数和奖励。
+3. 开场后 05:00 至 35:00 可操作。1 号邀请 2 号，2 号确认，3 号检查无法查看队友信息。每款先示范、重玩，再跳过示范进入正式局。核对示范不产生扣款、次数和奖励。
 4. 分裂密码由发起人提交。核对两人同获一个编号，3 号没有该情报。1 号验证后仅本人可重看真假。测试断网、换盟、超时和临近锁定，关闭主持人页面检查后台收尾。主持人点「查看入场码与扣分」刷新统计。平均用时包括失败、放弃和超时，排除示范及未结束局。
 5. 三台手机分别记录等待、成功率、掉线恢复和扣分接受度。观察目标为联盟 70–80%，个人 40–60%。真实场地需测试并发与网络延迟。
 
@@ -47,7 +47,7 @@ Each player link is a private read-only credential. It reveals the session title
 
 1. 打开主持人后台，分配试玩身份后进入「身份管理」。用便于区分的昵称登记玩家，填写角色，选择资源和编号。昵称在本项目内唯一，仅主持人可见。旧数据没有真实姓名，需要主持人首次核对持有人。
 2. 下一场从「老玩家」选择档案，沿用角色和资源。新会话重新分发凭证、愿望和初始情报，不继承联盟、验证、挑战次数或扣分。同一人同一场只登记一次。
-3. 已有人使用的编号只用于补登记实际持有人。绑定不会清空该编号的进度，也不会使已发链接失效。新人请选择「追加全新编号与身份」，随后点「查看入场码与扣分」取新链接。每场最多 200 人，28 分钟后停止登记。同场换机重发原编号的入场码。
+3. 已有人使用的编号只用于补登记实际持有人。绑定不会清空该编号的进度，也不会使已发链接失效。新人请选择「追加全新编号与身份」，随后点「查看入场码与扣分」取新链接。每场最多 200 人，35 分钟或提前结束后停止登记。同场换机重发原编号的入场码。
 4. 用昵称或编号查找。点「查看愿望与情报」显示本人愿望及已发放的编号和内容，15 秒后收起。情报真假不在此处显示。所有获准的主持人共享本项目的档案，请勿投影私人资料。
 
 ### 操作与权限
@@ -92,3 +92,7 @@ Cloudflare Workers 静态资源通过 `public/_headers` 设置内容安全策略
 1. 主持人在单独的设备登录、分配试玩身份，等正在进行的手机验证结束后点「打开个人验证台」。此设备退出管理页面，同一场次再次开台会替换原设备。本场开启后持续使用验证台。
 2. 玩家在自己手机选情报并获取两分钟有效的一次性配对码。到验证台输入八位码，核对 P 编号和情报编号，五分钟内选择游戏。示范免费，确认正式开始扣 1 分。
 3. 验证台仅显示成败，真假回到玩家手机。点「结束 · 下一位」清场。帮助窗口不会暂停正式计时。
+
+### 主持人提前结束
+
+先应用 20261215130000_moderator_finish.sql，再发布前端。已开始的旧局沿用原截止时间。新局从「开始游戏」起计 35 分钟，包含 5 分钟讲解，最后两分钟提醒。讲解或游戏中可点「立即结束游戏」并确认。系统立即锁定本场并保留记录，未完成的联盟挑战没有奖励，已开始且未成功的正式验证按失败处理。结束后可建立下一场，不能恢复已结束的场次。

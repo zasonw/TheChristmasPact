@@ -22,6 +22,7 @@ async function request(path, data, token) {
 const login = document.querySelector('#login');
 const moderatorConsole = document.querySelector('#console');
 const createSession = document.querySelector('#create-session');
+const finish = document.querySelector('#finish');
 const start = document.querySelector('#start');
 const logout = document.querySelector('#logout');
 const clock = document.querySelector('#clock');
@@ -173,8 +174,9 @@ function render() {
   document.querySelector('#session-title').textContent = session.title ?? '';
   createSession.hidden = phase !== 'EMPTY' && phase !== 'LOCKED';
   start.hidden = phase !== 'LOBBY';
+  finish.hidden = phase !== 'BRIEFING' && phase !== 'ACTIVE';
   reminder.hidden =
-    phase !== 'ACTIVE' || now < Date.parse(session.started_at) + 26 * 60_000;
+    phase !== 'ACTIVE' || now < Date.parse(session.lock_at) - 120_000;
   roster.hidden = !session.id;
   document.querySelector('#settings').hidden = !!session.started_at;
   const fixed = snapshot?.count && snapshot.game === session.id;
@@ -325,13 +327,30 @@ start.addEventListener('click', () => {
     : '';
   if (
     !session ||
-    !window.confirm(check + '现在开始计时？第 5 分钟开放游戏，第 28 分钟锁定。')
+    !window.confirm(check + '现在开始计时？第 5 分钟开放游戏，第 35 分钟锁定。')
   )
     return;
   run(
     start,
     () => loadSession(accessToken, { action: 'start', session_id: session.id }),
     () => '无法确认开始状态，请稍候查看最新状态。',
+  );
+});
+
+finish.addEventListener('click', () => {
+  if (!session?.started_at) return;
+  if (busy) {
+    message.textContent = '正在同步，请稍后再点一次。';
+    return;
+  }
+  const id = session.id;
+  if (!window.confirm(
+    '确定立即结束「' + session.title + '」？所有玩家将停止操作，未完成的挑战将结束。已开始的验证仍扣分。本场记录保留，结束后无法继续。'
+  )) return;
+  run(
+    finish,
+    () => loadSession(accessToken, { action: 'finish', session_id: id }),
+    () => '无法确认结束状态，请检查网络并刷新场次。',
   );
 });
 
