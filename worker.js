@@ -1,3 +1,19 @@
+import { DurableObject } from 'cloudflare:workers';
+
+// Only this service binding can retrieve the key. Operators register its digest.
+export class PactBridge extends DurableObject {
+  async credential() {
+    let key = await this.ctx.storage.get('bridge');
+    if (!key) {
+      key = randomKey();
+      await this.ctx.storage.put('bridge', key);
+    }
+    return key;
+  }
+}
+function bridgeKey(env) {
+  return env.PACT_BRIDGE.getByName('production').credential();
+}
 import { supabaseUrl, publishableKey } from './public/supabase.js';
 
 const paths = {
@@ -29,6 +45,22 @@ export default {
     });
     const reply = (data, status = 200) =>
       Response.json(data, { status, headers });
+    if (
+      url.hostname !== 'thechristmaspact.christmaspact.workers.dev' &&
+      url.hostname !== 'localhost'
+    )
+      return reply({}, 403);
+    if (url.pathname === '/api/bridge-digest' && req.method === 'GET') {
+      const hash = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(await bridgeKey(env)),
+      );
+      return reply({
+        digest: Array.from(new Uint8Array(hash), (x) =>
+          x.toString(16).padStart(2, '0'),
+        ).join(''),
+      });
+    }
     const [, , role, op, ...extra] = url.pathname.split('/');
     if (
       extra.length ||
@@ -59,12 +91,7 @@ export default {
           (v ? (r === 'admin' ? 43200 : 86400) : 0),
       );
     if (op !== 'exchange' && !get(role)) return reply({}, 403);
-    const bridge =
-      env.PACT_WORKER_KEY ||
-      env.PACT_BRIDGE_KEY ||
-      env.PACT_WORKER_SECRET ||
-      env.PACT_BRIDGE_SECRET;
-    if (!bridge) return reply({ error: 'UNAVAILABLE' }, 503);
+    const bridge = await bridgeKey(env);
     const issued = randomKey();
     async function call(r, operation, payload) {
       const response = await fetch(supabaseUrl + '/rest/v1/rpc/pact_worker', {

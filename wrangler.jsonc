@@ -2,6 +2,8 @@
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
   "name": "thechristmaspact",
   "main": "worker.js",
+  "durable_objects": {"bindings":[{"name":"PACT_BRIDGE","class_name":"PactBridge"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["PactBridge"]}],
   "compatibility_date": "2026-12-13",
   "assets": {
     "binding": "ASSETS",
