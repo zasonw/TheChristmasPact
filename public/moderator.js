@@ -248,7 +248,7 @@ async function run(op, fields = {}, after, route = 'control') {
     }
   }
 }
-function makeBatch(n, count) {
+function makeBatch(n, count, op = count === 1 ? 'replace' : 'init') {
   const pins = new Set(),
     cards = [];
   while (cards.length < count) {
@@ -285,7 +285,7 @@ function makeBatch(n, count) {
     ],
     { type: 'text/html' },
   );
-  run(count === 1 ? 'replace' : 'init', { n, cards }, () => {
+  run(op, { n, cards, expected: state.count }, () => {
     popup('请立即保存私人卡片');
     line(body, '仅显示一次。请在本机打开下载文件，打印并遮挡二维码及六位码。');
     const url = URL.createObjectURL(file);
@@ -340,7 +340,7 @@ function editRoster() {
     2,
     ...state.people.filter((r) => r.entered).map((r) => r.n),
   );
-  const max = Math.min(24, state.count);
+  const max = Math.min(40, state.count);
   const input = el(
     el(body, 'label', '玩家人数（' + min + '–' + max + '）'),
     'input',
@@ -510,14 +510,7 @@ function settings() {
     ],
     state.mode,
   );
-  const duration = select(
-    '全场时长',
-    [
-      [35, '35 分钟'],
-      [28, '28 分钟'],
-    ],
-    state.duration,
-  );
+  const duration = input(body, '全场时长（分钟，正式场建议 60）', state.duration, 10, 180);
   const extended = select(
     '分裂密码',
     [
@@ -542,12 +535,12 @@ function settings() {
     body,
     '保存规则',
     () => {
-      if (!limits.every((x) => x.reportValidity())) return;
+      if (![duration, ...limits].every((x) => x.reportValidity())) return;
       const [starts, wins, checks] = limits.map((x) => x.valueAsNumber);
       run('rules', {
         mode: mode.value,
         extended: extended.value === 'true',
-        duration: +duration.value,
+        duration: duration.valueAsNumber,
         starts,
         wins,
         checks,
@@ -744,7 +737,20 @@ function overview() {
   );
   const row = actions(box);
   if (!state.start) {
+    const distribution = ['礼物', '星星', '糖果', '贺卡'].map(resource =>
+      resource + ' ' + people.filter(p => p.enabled && p.resource === resource).length);
+    line(box, '启用卡片 · ' + distribution.join(' · '));
     if (state.count) write(row, '本场人数', editRoster);
+    if (!state.admission && state.count >= 24 && state.count < 40) {
+      write(row, '追加玩家卡', () => {
+        popup('追加玩家卡');
+        line(body, `原有 ${state.count} 张卡继续使用，新卡生成后请保存私人打印稿。`);
+        const count = input(body, '追加张数', 40 - state.count, 1, 40 - state.count);
+        write(body, '生成私人打印稿', () => {
+          if (count.reportValidity()) makeBatch(state.count + 1, count.valueAsNumber, 'expandCards');
+        });
+      });
+    }
     write(row, '本场规则', settings);
   }
   button(row, '挑战计时', timers);
@@ -766,21 +772,20 @@ function overview() {
       },
       '',
     );
-  else if (!state.start)
-    write(
-      box,
-      state.admission ? '开始游戏' : '开放入场',
-      () => {
-        if (
-          !state.admission ||
-          confirm(
-            '尚未入场 ' + (people.length - entered.length) + ' 人，开始游戏？',
-          )
-        )
-          run(state.admission ? 'start' : 'open');
-      },
-      '',
-    );
+  else if (!state.start) {
+    if (!state.admission) write(box, '开放入场', () => run('open'), '');
+    else {
+      const n = state.attendance ?? entered.length;
+      const formal = n >= 20 && n <= 40;
+      line(box, formal
+        ? `正式场 · 冻结 ${n} 人 · 每盟最多 ${n === 40 ? 5 : n >= 30 ? 4 : 3} 人`
+        : `已入场 ${n} 人 · 正式场须有 20–40 人`);
+      write(box, formal ? '开始正式场' : '开始试玩', () => {
+        if (confirm(formal ? `冻结当前 ${n} 人名单并开始正式场？` : '开始试玩？'))
+          run('start', { mode: formal ? 'formal' : 'practice' });
+      }, '');
+    }
+  }
   else if (active) {
     if (!state.paused) write(row, '加时／减时', adjustTime);
     const next = actions(box);
@@ -891,6 +896,7 @@ function roundActions(td, r) {
 const opsText = {
   init: '初始化卡片',
   replace: '更换卡片',
+  expandCards: '追加玩家卡',
   note: '保存备注',
   open: '开放入场',
   start: '开始游戏',

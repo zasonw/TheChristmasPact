@@ -69,6 +69,8 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   const redeem = (key, proof) => call('player', '', 'redeem', { key, proof });
   assert.ok((await redeem(cards[0].pin)).error);
   assert.ok((await control('init', { cards })).ok);
+  for (const resource of ['礼物','星星','糖果','贺卡'])
+    sample.initial[resource] = [resource, '扩充测试'];
   sample.pools = [{ id: 'A', resources: ['X', 'Y'], points: 20 }];
   sample.clues = Object.fromEntries(
     Array.from({ length: 48 }, (_, j) => [j + 1, ['测试情报' + (j + 1), true]]),
@@ -127,6 +129,7 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   }
   const desk = (i, op = 'status', data = {}) =>
     call('station', String(i), op, { sessionId: id, ...data });
+  assert.ok((await control('start', { mode: 'formal' })).error);
   ok(await control('start'));
   ok(await control('pause'));
   assert.ok((await play(1, 'invite', { n: 2 })).error);
@@ -411,6 +414,30 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.ok((await status()).finished);
   id = ok(await control('reset')).id;
   assert.equal((await status()).timers.cardsWatch, 12);
+  const firstPin = await sql("select encode(pin,'hex') v from pact_admin.cards where n=1");
+  await sql(`insert into pact_admin.cards(n,qr,pin)
+    select n,pact_admin.card_hash('fixture-qr-'||n),pact_admin.card_hash('fixture-pin-'||n)
+    from generate_series(6,24) n`);
+  await sql(`with added as (
+    insert into pact_admin.players(session_id,player_number)
+    select $1,n from generate_series(6,24) n returning session_id,player_number
+  )
+  insert into pact_admin.identities(sid,n) select session_id,player_number from added`, id);
+  await sql('update pact_admin.sessions set player_count=24 where id=$1', id);
+  const expansion = Array.from({length: 16}, (_, i) => ({
+    pin: String(800000+i), qr: (1000+i).toString(16).padStart(64,'0'),
+  }));
+  assert.ok((await control('expandCards', {expected: 23, cards: expansion})).error);
+  const duplicate = expansion.map((card, i) => i === 15 ? expansion[0] : card);
+  assert.ok((await control('expandCards', {expected: 24, cards: duplicate})).error);
+  assert.equal((await status()).count, 24);
+  ok(await control('expandCards', {expected: 24, cards: expansion}));
+  assert.equal((await status()).count, 40);
+  assert.equal(await sql("select encode(pin,'hex') v from pact_admin.cards where n=1"), firstPin);
+  assert.equal((await status()).people.find(p => p.n === 40).resource, '贺卡');
+  ok(await control('setRoster', { n: 35, expected: 40 }));
+  assert.equal((await status()).rosterLimit, 35);
+
   ok(await control('open'));
   assert.ok((await redeem(cards[0].pin)).token);
   ok(await control('toggle', { n: 5, enabled: false }));
@@ -424,6 +451,12 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   );
   assert.ok((await redeem(cards[4].pin)).error);
   assert.ok((await redeem('678901')).token);
+  await sql("update pact_admin.identities set admitted=true where sid=$1 and n<=19", id);
+  assert.ok((await control('start', {mode:'formal'})).error);
+  await sql("update pact_admin.identities set admitted=true where sid=$1 and n=20", id);
+  ok(await control('start', {mode:'formal'}));
+  assert.equal((await status()).formalRoster, 20);
+
   console.log('v2.7 PASS');
 } finally {
   await db.close();
