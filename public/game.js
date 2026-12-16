@@ -799,8 +799,15 @@ function balance(s) {
         ' 分'
     : '累计验证扣分 · ' + (s.debits?.length || 0) + ' 分';
 }
+function startingClue(root, s) {
+  const clue = s.intel.find(([id]) => id === (s.initial ?? s.n));
+  const details = add(root, 'details');
+  add(details, 'summary', '查看我的专属情报');
+  add(details, 'p', clue?.[1] ?? '等待分配');
+}
 function intelPage(s) {
-  const box = section('我的情报');
+  startingClue(section('专属情报'), s);
+  const box = section('我的秘密情报');
   const label = (id) =>
     s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id;
   const remaining = Math.max(0, s.rules.checks - (s.debits?.length || 0));
@@ -844,10 +851,7 @@ function intelPage(s) {
   if (selected && s.managed) showDetail();
   for (const [id, clue] of list) {
     const won = s.debits?.some((d) => d[0] === id && d[3] === 'won');
-    if (s.managed && id === s.initial) {
-      add(box, 'p', '初始线索 · ' + clue);
-      continue;
-    }
+    if (id === (s.initial ?? s.n)) continue;
     button(
       box,
       (s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id) +
@@ -1033,12 +1037,7 @@ function render(s) {
     const home = section('我的身份');
     if (s.role) add(home, 'p', '角色 · ' + s.role);
     add(home, 'p', '资源 · ' + s.resource);
-    add(
-      home,
-      'p',
-      '初始情报 · ' +
-        (s.intel.find((i) => i[0] === (s.initial ?? s.n))?.[1] ?? '等待分配'),
-    );
+    startingClue(home, s);
     if (s.active) {
       const team = section(
         s.members.length > 1
