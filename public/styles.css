@@ -94,3 +94,6 @@ body.play:not(:has(#panel)){background:#0a201d;font:16px/1.5 "Noto Sans CJK SC",
 @media(max-width:390px){.play main:has(#game){padding:0 12px}#game section{padding:14px 12px}#game .gamebar strong{font-size:15px}#game .gamebar{font-size:13px}}
 @media(max-height:480px){#game:focus-within nav{position:static}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.overview-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 0; }
+.overview-stats div { padding: .6rem; border: 1px solid #58716b; border-radius: .35rem; }
+.overview-stats dd { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 700; }

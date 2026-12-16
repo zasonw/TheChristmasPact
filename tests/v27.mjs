@@ -126,6 +126,9 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   ok(await play(1, 'invite', { n: 2 }));
   ok(await play(2, 'accept', { id: (await play(2)).requests[0].id }));
   assert.deepEqual((await play(1)).rules.games, []);
+  assert.deepEqual((await play(1)).overview, {
+    players: cards.length, allied: 2, alliances: 1, free: cards.length - 2,
+  });
   for (const x of await Promise.all(
     [1, 2].map((n) => play(n, 'draw', { epoch: 0 })),
   ))

@@ -850,21 +850,20 @@ function intelPage(s) {
   }
   if (selected && s.managed) showDetail();
   for (const [id, clue] of list) {
-    const won = s.debits?.some((d) => d[0] === id && d[3] === 'won');
     if (id === (s.initial ?? s.n)) continue;
+    const attempts = (s.debits || []).filter(d => d[0] === id);
+    const win = attempts.find(d => d[3] === 'won');
+    const status = win ? (win[4] ? '已验证为真' : '已验证为假')
+      : attempts.some(d => ['lost', 'expired', 'cancelled'].includes(d[3]))
+        ? '验证失败 · 真假未知'
+        : '未经验证';
     button(
       box,
       (s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id) +
         ' ' +
         clue +
         ' · ' +
-        (won
-          ? '查看结果'
-          : s.managed && s.debits?.some((d) => d[0] === id)
-            ? '本条已尝试'
-            : unread(id)
-              ? '新获得'
-              : '未经验证'),
+        status + (unread(id) ? ' · 新获得（未读）' : ''),
       () => select(id),
       true,
     );
@@ -1038,6 +1037,17 @@ function render(s) {
     if (s.role) add(home, 'p', '角色 · ' + s.role);
     add(home, 'p', '资源 · ' + s.resource);
     startingClue(home, s);
+    if (s.overview) {
+      const stats = add(section('全场局势'), 'dl');
+      stats.className = 'overview-stats';
+      for (const [key, label] of Object.entries({
+        players: '玩家总数', allied: '已结盟人数', alliances: '联盟数量', free: '自由玩家',
+      })) {
+        const item = add(stats, 'div');
+        add(item, 'dt', label);
+        add(item, 'dd', s.overview[key]);
+      }
+    }
     if (s.active) {
       const team = section(
         s.members.length > 1
@@ -1053,7 +1063,9 @@ function render(s) {
         true,
       );
     }
-    if (s.intel.some(([id]) => unread(id)))
+    const secretCount = s.intel.filter(([id]) => id !== (s.initial ?? s.n)).length;
+    add(home, 'p', `我的秘密情报 ${secretCount} 条 · ${balance(s)}`);
+    if (s.intel.some(([id]) => id !== (s.initial ?? s.n) && unread(id)))
       button(home, '查看新获得的情报', () => navigate('intel'));
     for (const [k, result] of s.history || [])
       add(
