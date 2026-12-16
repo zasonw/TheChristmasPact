@@ -405,8 +405,9 @@ function instructions(k) {
     add(box, 'p', '验证次数已用完');
   }
   if (page === 'team') {
+    if (state.allianceRemaining === 0) official.disabled = true;
     for (const [n, , busy, starts, wins] of state.teamInfo) {
-      if (busy || starts >= state.rules.starts || wins >= state.rules.wins) {
+      if (busy || (state.allianceLimit == null && (starts >= state.rules.starts || wins >= state.rules.wins))) {
         official.disabled = true;
         add(box, 'p', code(n) + (busy ? ' 暂时忙碌' : ' 已达到上限'));
       }
@@ -688,15 +689,11 @@ function challenge(r, n) {
         '剩余验证 ' + (state.rules.checks - state.debits.length) + ' 次',
       );
     } else if (won) {
-      add(
-        box,
-        'p',
-        (state.managed
-          ? 'I-' + String(r.item).padStart(3, '0')
-          : '#' + r.item) +
-          ' ' +
-          state.intel.find((i) => i[0] === r.item)[1],
-      );
+      const clues = new Map(state.intel);
+      for (const item of r.items || [r.item]) {
+        const label = state.managed ? 'I-' + String(item).padStart(3, '0') : '#' + item;
+        if (clues.has(item)) add(box, 'p', label + ' · ' + clues.get(item));
+      }
       button(box, '查看我的情报', () => navigate('intel'));
     }
     button(
@@ -709,11 +706,20 @@ function challenge(r, n) {
   }
   button(box, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
 }
+function allianceProgress(root, s) {
+  if (s.allianceLimit == null) return;
+  add(root, 'p', `联盟人数 ${s.members.length}/${s.allianceLimit}`);
+  if (s.members.length < 2) return;
+  const stars = add(root, 'span', '★'.repeat(s.allianceRemaining) + '☆'.repeat(3 - s.allianceRemaining));
+  stars.setAttribute('aria-hidden', 'true');
+  add(root, 'p', `剩余 ${s.allianceRemaining} 次情报获取机会 · 每次成功获得 ${s.allianceReward} 条`);
+}
 function teamPage(s) {
   const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
+  allianceProgress(box, s);
   const { starts, wins } = s.rules;
   for (const [n, resource, busy, played, won] of s.teamInfo) {
-    const limit = played >= starts || won >= wins;
+    const limit = s.allianceLimit == null && (played >= starts || won >= wins);
     const status = busy ? ' · 暂时忙碌' : limit ? ' · 已达上限' : '';
     add(box, 'p', `${code(n)} · ${resource}${status}`);
   }
@@ -730,7 +736,7 @@ function teamPage(s) {
     );
     const games = section('联盟挑战');
     const played = s.history?.length || 0;
-    add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
+    if (s.allianceLimit == null) add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
     if (!s.modern) for (const k of ['split', 'order']) choices(games, k);
     else if (s.gift) choices(games, s.gift);
     else {
@@ -1054,6 +1060,7 @@ function render(s) {
           ? '当前盟友 · ' + s.members.map(code).join('、')
           : '自由博弈',
       );
+      allianceProgress(team, s);
       if (s.requests?.some((q) => ['pending', 'voting'].includes(q.status)))
         button(team, '查看邀请与申请', () => navigate('team'));
       button(

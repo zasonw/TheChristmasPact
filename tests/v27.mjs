@@ -367,6 +367,35 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
         sets++;
       }
   assert.equal(sets, 84);
+  // Exercise the formal rules with a frozen roster and the existing relay fixture.
+  await sql(
+    'update pact_admin.sessions set pact29_roster=array(select generate_series(1,20)) where id=$1',
+    id,
+  );
+  assert.equal((await play(1)).allianceLimit, 3);
+  assert.equal((await play(1)).allianceRemaining, 2);
+  assert.ok((await play(1, 'invite', { n: 4 })).error);
+  for (let i = 0; i < 2; i++) {
+    await draw();
+    const batchRound = await begin('relay');
+    await sql("update pact_admin.rounds set puzzle='[1,2,3]' where id=$1", batchRound);
+    for (const n of [1, 2, 3]) ok(await answer(n, batchRound, true));
+    const result = await play(1);
+    assert.equal(result.round.items.length, 2);
+    assert.equal(result.allianceRemaining, 1 - i);
+    for (const clue of result.round.items) {
+      assert.ok(result.intel.some(([num]) => num === clue));
+      ok(await play(4, 'lookup', { item: clue }));
+    }
+  }
+  assert.equal(
+    await sql(`select exists(select from pact_admin.rounds r where r.sid=$1
+      and r.members=array[1,2,3] and r.state='won' and cardinality(r.clue_batch)=2
+      and not exists(select from pact_admin.intel i where i.sid=r.sid and i.num=any(r.clue_batch) and not i.truth)) v`, id),
+    true,
+  );
+  await sql('update pact_admin.sessions set pact29_roster=null where id=$1', id);
+
   ok(await control('dissolve', { members: [1, 2, 3], n: 1, reason: '测试' }));
   ok(await control('pause'));
   ok(await control('finish'));
