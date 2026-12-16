@@ -111,11 +111,20 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   });
   ok(await control('timers', { version, timers }));
   assert.ok((await control('timers', { version, timers })).error);
+  await sql(`update pact_admin.event_content set data=data||jsonb_build_object('starting29',
+    jsonb_build_object('basis',(data->'pools')::text,'clues',
+      (select jsonb_agg('测试专属线索 '||n order by n) from generate_series(1,40) n)))
+    where version='2.7'`);
+  await sql('select pact_admin.deal(sid,n) from pact_admin.identities where sid=$1', id);
   ok(await control('open'));
   const keys = [null];
   for (const card of cards) keys.push(ok(await redeem(card.pin)).token);
   const play = (n, op = 'status', data = {}) =>
     sql('select pact_play($1,$2,$3) v', keys[n], op, JSON.stringify(data));
+  for (const n of [1, 2, 3]) {
+    const player = await play(n);
+    assert.deepEqual(player.intel, [[100 + n, `测试专属线索 ${n}`]]);
+  }
   const desk = (i, op = 'status', data = {}) =>
     call('station', String(i), op, { sessionId: id, ...data });
   ok(await control('start'));
