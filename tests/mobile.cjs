@@ -266,8 +266,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     await click(desk, '扑克牌记忆');
     await click(desk, '试玩示范 · 免费');
     await click(desk, '翻面练习');
-    for (let i = 0; i < 5; i++)
-      await desk.locator('.board button').nth(i).click();
+    await desk.locator('.board button').nth(1).click();
     await desk.getByRole('button', { name: /确认提交/ }).click();
     await click(desk, '换个游戏');
     await click(desk, '图片找不同');

@@ -5,9 +5,19 @@ const $ = (id) => document.getElementById(id),
   view = $('view'),
   modal = $('modal'),
   body = $('body');
-const tabs = ['总览', '玩家名单', '联盟与挑战', '验证台', '内部结果'];
+const tabs = [
+  '总览',
+  '玩家管理',
+  '联盟管理',
+  '挑战设置',
+  '验证台',
+  '情报管理',
+  '内部结果',
+  '操作记录',
+];
 const games = {
   split: '分裂密码',
+  relay: '礼物接力',
   order: '默契排列',
   spot: '图片找不同',
   cards: '扑克牌记忆',
@@ -51,17 +61,24 @@ function name(n) {
 }
 function popup(title) {
   details = null;
+  modal.classList.remove('side');
   body.replaceChildren();
-  el(body, 'h2', title);
-  if (!modal.open) modal.showModal();
+  el(body, 'h2', title).id = 'modal-title';
+  if (!modal.open) {
+    savedFocus = document.activeElement;
+    modal.showModal();
+  }
 }
 $('back').onclick = () => modal.close();
 modal.onclose = () => {
+  if (modal.open) return;
+  savedFocus?.focus();
   body.replaceChildren();
   details = null;
 };
 function logout(text) {
   clearTimeout(timer);
+  latest++;
   state = null;
   modal.close();
   view.replaceChildren();
@@ -76,92 +93,159 @@ $('logout').onclick = async () => {
     logout('无法确认退出，请刷新后重试');
   }
 };
+let dirtyView = false,
+  offline = false,
+  stamp = 0,
+  savedFocus,
+  flash = '',
+  latest = 0;
+const drafts = new Map(),
+  filters = new Map();
 function now() {
-  return performance.now() + offset;
+  return state?.paused ? Date.parse(state.paused) : performance.now() + offset;
 }
-function elapsed() {
-  return state.start ? (now() - Date.parse(state.start)) / 1000 : -1;
+function locked() {
+  return !!state.finished || now() >= Date.parse(state.stop);
 }
+function briefing() {
+  return (
+    state.start &&
+    !state.briefingEndedAt &&
+    now() < Date.parse(state.start) + 300000
+  );
+}
+const time = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
 function tick() {
   if (!state) return;
-  const t = elapsed(),
-    end = state.duration * 60,
-    briefing = t >= 0 && t < 300 && !state.briefingEndedAt && !state.finished,
-    left = Math.ceil(briefing ? 300 - t : end - t);
-  if ($('endBriefing')) $('endBriefing').hidden = !briefing;
-  $('clock').textContent =
-    t < 0
+  const phase = locked()
+    ? '已锁定'
+    : !state.start
       ? state.admission
         ? '开放入场'
         : '等待开放'
-      : state.finished || t >= end
-        ? '已锁定'
-        : (briefing ? '讲解 ' : '剩余 ') +
-          Math.floor(left / 60) +
-          ':' +
-          String(left % 60).padStart(2, '0');
+      : briefing()
+        ? '规则讲解'
+        : '自由博弈';
+  const left = Math.max(
+    0,
+    Math.ceil(
+      ((briefing()
+        ? Date.parse(state.start) + 300000
+        : Date.parse(state.stop)) -
+        now()) /
+        1000,
+    ),
+  );
+  $('clock').textContent =
+    (state.paused ? '已暂停 · ' : '') +
+    phase +
+    (state.start && !locked()
+      ? '　' +
+        String(Math.floor(left / 60)).padStart(2, '0') +
+        ':' +
+        String(left % 60).padStart(2, '0')
+      : '');
   $('alert').textContent =
-    t >= end - 120 && t < end && !state.finished
+    flash ||
+    (state.start && !locked() && Date.parse(state.stop) - now() <= 120000
       ? '请提醒玩家确认盟友，即将自动锁定。'
-      : '';
+      : '');
 }
 setInterval(tick, 250);
+function network(bad) {
+  offline = bad;
+  $('health').textContent =
+    (bad ? '断线 · 上次同步 ' : '● 同步于 ') + (stamp ? time(stamp) : '—');
+  document.body.classList.toggle('syncing', bad);
+  document
+    .querySelectorAll('[data-write]')
+    .forEach((b) => (b.disabled = bad || busy));
+}
 async function refresh() {
   clearTimeout(timer);
-  if (busy || (!state && $('message').textContent === '已退出本设备')) return;
-  const prior = state;
+  if (busy) return;
+  const seq = ++latest;
   try {
     const next = await api('admin', 'control', { op: 'status' });
-    if (busy || prior !== state) return;
-    if (prior && prior.id !== next.id) {
+    if (seq !== latest || busy) return;
+    if (state && state.id !== next.id) {
       modal.close();
       page = 0;
+      drafts.clear();
+      filters.clear();
       $('search').value = '';
       $('absent').checked = false;
     }
+    const change =
+      !state ||
+      JSON.stringify({ ...state, now: null }) !==
+        JSON.stringify({ ...next, now: null });
     state = next;
-    offset = Date.parse(state.now) - performance.now();
+    stamp = Date.now();
+    offset = Date.parse(next.now) - performance.now();
     $('message').textContent = '';
     $('console').hidden = false;
-    render();
+    network(false);
+    if (change) dirtyView = true;
+    if (
+      dirtyView &&
+      !modal.open &&
+      !(
+        view.contains(document.activeElement) &&
+        document.activeElement.matches('input,select,textarea')
+      )
+    )
+      render();
     tick();
   } catch (e) {
     if (e.cause === 403) {
       logout('请使用专属链接打开');
       return;
     }
-    $('message').textContent = '正在同步，请稍候…';
+    network(true);
+    $('message').textContent = '连接中，等待同步后再操作。';
   }
-  if (state || $('message').textContent.includes('同步'))
-    timer = setTimeout(refresh, 4500);
+  timer = setTimeout(refresh, 3500);
 }
 async function run(op, fields = {}, after, route = 'control') {
-  if (busy || !state) return;
+  if (!state || busy || offline) return;
+  ++latest;
   busy = true;
   clearTimeout(timer);
+  network(false);
+  const actionId = fields.actionId || crypto.randomUUID();
   try {
     const res = await api('admin', route, {
-      op,
       sessionId: state.id,
+      op,
+      actionId,
       ...fields,
     });
     if (res.error) throw Error();
     if (!after) modal.close();
     if (after) after(res);
+    flash = op === 'timers' ? '已保存，从下一轮生效' : '操作已保存';
+    setTimeout(() => (flash = ''), 3600);
   } catch (e) {
     if (e.cause === 403) {
       logout('请使用专属链接打开');
       return;
     }
-    if (op === 'setRoster') {
-      modal.close();
-      alert('人数未更改。请检查是否有新玩家入场、游戏已开始或网络中断。');
-      return;
+    const msg = '未保存，请核对当前场次和最新设置后重试。';
+    flash = msg;
+    if (modal.open) {
+      body.querySelector('.failure')?.remove();
+      el(body, 'p', msg, 'failure');
     }
-    alert('操作未完成，请检查场次、输入和网络后重试。');
+    if (op === 'note') drafts.get(fields.n).status = '重试';
+    if (!e.cause) network(true);
   } finally {
     busy = false;
-    if (state) await refresh();
+    if (state) {
+      await refresh();
+      if (!modal.open) render();
+      network(offline);
+    }
   }
 }
 function makeBatch(n, count) {
@@ -215,6 +299,7 @@ function makeBatch(n, count) {
 }
 function person(r) {
   popup(name(r.n));
+  modal.classList.add('side');
   details = r.n;
   const note = el(body, 'input');
   note.maxLength = 120;
@@ -251,9 +336,15 @@ function person(r) {
 function editRoster() {
   popup('本场人数');
   const expected = state.rosterLimit;
-  const min = Math.max(2, ...state.people.filter(r => r.entered).map(r => r.n));
-  const max = state.count;
-  const input = el(el(body, 'label', '玩家人数（' + min + '–' + max + '）'), 'input');
+  const min = Math.max(
+    2,
+    ...state.people.filter((r) => r.entered).map((r) => r.n),
+  );
+  const max = Math.min(24, state.count);
+  const input = el(
+    el(body, 'label', '玩家人数（' + min + '–' + max + '）'),
+    'input',
+  );
   input.type = 'number';
   input.inputMode = 'numeric';
   input.required = true;
@@ -263,343 +354,783 @@ function editRoster() {
   const preview = line(body, '');
   input.oninput = () => {
     preview.textContent = input.validity.valid
-      ? '本场使用 P01 至 ' + code(input.valueAsNumber) + '。暂停的卡片仍会停用。'
+      ? '本场使用 P01 至 ' +
+        code(input.valueAsNumber) +
+        '。暂停的卡片仍会停用。'
       : '请输入 ' + min + ' 至 ' + max + ' 之间的整数。';
   };
   input.oninput();
-  line(body, '其余卡片暂不入场，二维码、六位码和备注都保留。重置游戏后沿用此人数。');
+  line(
+    body,
+    '其余卡片暂不入场，二维码、六位码和备注都保留。重置游戏后沿用此人数。',
+  );
   if (min > 2) line(body, code(min) + ' 已入场，不能移除已入场的玩家。');
-  button(body, '保存人数', () => {
-    if (input.reportValidity()) run('setRoster', { n: input.valueAsNumber, expected });
-  }, '');
-}
-function configure() {
-  popup('试玩设置');
-  const settings = { ...state.monitor.rules };
-  const duration = el(el(body, 'label', '本场时长　'), 'select');
-  for (const n of [28, 35])
-    duration.add(new Option(n + ' 分钟', n, false, n === state.duration));
-  const inputs = {};
-  for (const [k, v] of Object.entries({
-    starts: '联盟开始次数',
-    wins: '联盟成功次数',
-    checks: '个人验证次数',
-    split: '分裂密码（秒）',
-    order: '默契排列（秒）',
-    watch: '记忆（秒）',
-    answer: '作答（秒）',
-  })) {
-    const input = el(el(body, 'label', v), 'input');
-    input.type = 'number';
-    input.min = 1;
-    input.max = k === 'checks' ? 3 : 99;
-    input.value = settings[k];
-    inputs[k] = input;
-  }
-  const picks = Object.entries(games).map(([key, title]) => {
-    const input = el(el(body, 'label', title), 'input');
-    input.type = 'checkbox';
-    input.checked = settings.games.includes(key);
-    return [input, key];
-  });
   button(
     body,
-    '保存设置',
+    '保存人数',
     () => {
-      for (const [k, input] of Object.entries(inputs)) {
-        if (!input.reportValidity()) return;
-        settings[k] = input.valueAsNumber;
-      }
-      settings.games = picks.filter(([x]) => x.checked).map(([, k]) => k);
-      if (
-        !settings.games.some((k) => ['spot', 'cards'].includes(k)) ||
-        !settings.games.some((k) => ['split', 'order'].includes(k))
-      )
-        return alert('请至少选择一个联盟游戏和一个个人游戏。');
-      run('configure', { settings, duration: Number(duration.value) });
+      if (input.reportValidity())
+        run('setRoster', { n: input.valueAsNumber, expected });
     },
     '',
   );
 }
-function render() {
-  const people = state.people || [],
-    arrived = people.filter((r) => r.entered),
-    joined = arrived.filter((r) => r.team),
-    m = state.monitor;
-  $('title').textContent = state.title + ' · ' + state.id.slice(0, 6);
-  $('tabs').replaceChildren();
-  tabs.forEach((title, i) =>
-    button(
-      $('tabs'),
-      title,
-      () => {
-        page = i;
-        render();
-        scrollTo(0, 0);
-      },
-      page === i ? '' : 'secondary',
-    ),
+const actions = (root) => el(root, 'div', null, 'actions');
+const write = (root, text, fn, cls = 'secondary') => {
+  const b = button(root, text, fn, cls);
+  b.dataset.write = '';
+  b.disabled = offline || busy;
+  return b;
+};
+function ask(
+  title,
+  description,
+  op,
+  fields = {},
+  reason = false,
+  route = 'control',
+) {
+  popup(title + ' · ' + state.id.slice(0, 6));
+  line(body, description);
+  const input = reason
+    ? el(el(body, 'label', '操作原因（必填）'), 'input')
+    : null;
+  const row = actions(body),
+    cancel = button(row, '取消', () => modal.close());
+  const actionId = crypto.randomUUID();
+  write(
+    row,
+    title,
+    () => {
+      if (input && !input.value.trim()) return input.focus();
+      run(
+        op,
+        { ...fields, actionId, reason: input?.value.trim() || title },
+        null,
+        route,
+      );
+    },
+    'danger',
   );
-  $('tools').hidden = page !== 1;
-  view.replaceChildren();
-  if (page === 0) {
-    const box = section('场次总览');
-    line(
-      box,
-      '已入场 ' +
-        arrived.length +
-        ' / ' +
-        people.length +
-        '　未到 ' +
-        (people.length - arrived.length),
-    );
-    line(
-      box,
-      '已结盟 ' +
-        joined.length +
-        '　自由玩家 ' +
-        (arrived.length - joined.length) +
-        '　验证 ' +
-        m.cost +
-        ' 次',
-    );
-    line(box, '秘密情报剩余 ' + m.stock + '　预留 ' + m.held);
-    if (!state.start && state.count && state.rosterLimit != null)
-      button(box, '本场人数 · ' + state.rosterLimit + ' 人', editRoster);
-    if (!state.start) button(box, '试玩设置', configure);
-    if (!state.count && !state.start)
-      button(
-        box,
-        '初始化玩家卡',
-        () => {
-          popup('初始化玩家卡');
-          line(
-            body,
-            '当前名单 ' + people.length + ' 人。建议 24 张，含 4 张备用。',
-          );
-          const count = el(body, 'input');
-          count.type = 'number';
-          count.value = Math.max(24, people.length);
-          count.min = Math.max(2, people.length);
-          count.max = 200;
-          count.required = true;
-          button(
-            body,
-            '生成私人打印稿',
-            () => {
-              if (count.reportValidity()) makeBatch(1, count.valueAsNumber);
-            },
-            '',
-          );
-        },
-        '',
+  cancel.focus();
+}
+function input(root, title, value, min = 1, max = 600) {
+  const x = el(el(root, 'label', title), 'input');
+  x.type = 'number';
+  x.min = min;
+  x.max = max;
+  x.required = true;
+  x.value = value;
+  return x;
+}
+const presets = {
+  split: 15,
+  order: 15,
+  relay: 25,
+  spotWatch: 15,
+  spotAnswer: 10,
+  cardsWatch: 10,
+  cardsAnswer: 10,
+};
+function timers() {
+  popup('挑战计时');
+  const revision = state.version,
+    old = state.timers;
+  line(body, '单位为秒。正式轮另加 3 秒准备倒数，已开始的轮次保持原时长。');
+  const t = el(body, 'table', null, 'timing');
+  const head = t.createTHead().insertRow();
+  for (const label of ['游戏', '记忆秒数', '作答秒数', '合计'])
+    el(head, 'th', label);
+  const inputs = {},
+    sums = [];
+  for (const [k, v] of Object.entries(games)) {
+    const row = t.createTBody().insertRow();
+    el(row, 'td', v);
+    const solo = ['spot', 'cards'].includes(k);
+    const keys = [solo ? k + 'Watch' : null, solo ? k + 'Answer' : k];
+    for (const key of keys) {
+      const td = el(row, 'td', key ? '' : '—');
+      if (!key) continue;
+      const x = input(td, '', old[key]);
+      x.setAttribute(
+        'aria-label',
+        v + (key.endsWith('Watch') ? '记忆' : '作答'),
       );
-    else {
-      if (!state.admission && !state.start)
-        button(box, '开放入场', () => run('open'), '');
-      else if (!state.start)
-        button(
-          box,
-          '开始游戏',
-          () => {
-            if (
-              confirm(
-                '已到 ' +
-                  arrived.length +
-                  ' 人，未到 ' +
-                  (people.length - arrived.length) +
-                  ' 人。开始 5 分钟讲解？',
-              )
-            )
-              run('start');
-          },
-          '',
-        );
-      if (state.start && !state.finished && state.briefingEndedAt === null && elapsed() < 300)
-        button(
-          box,
-          '结束讲解，立即开玩',
-          () => {
-            if (confirm('立即开放联盟与个人验证？本场结束时间不变。'))
-              run('endBriefing');
-          },
-          '',
-        ).id = 'endBriefing';
-      if (state.start && !state.finished && elapsed() < state.duration * 60)
-        button(
-          box,
-          '提前结束游戏',
-          () => {
-            if (
-              confirm(
-                '立即结束本场并保留结果？未完成的挑战将结束，已开始的验证仍扣分。',
-              )
-            )
-              run('finish');
-          },
-          'danger',
-        );
-      if (!state.count)
-        line(
-          box,
-          '本场沿用旧入场方式。请在下一场开始前重置游戏并初始化玩家卡。',
-        );
-      button(
-        box,
-        '重置游戏',
-        () => {
-          popup('确认重置？');
-          line(
-            body,
-            '将结束当前场次并清空本场姓名、备注和游戏进度。长期链接、玩家卡与设置保留。',
-          );
-          button(body, '取消', () => modal.close());
-          button(body, '确认重置', () => run('reset'), 'danger');
-        },
-        'danger',
-      );
+      inputs[key] = x;
+      x.oninput = update;
     }
-    const tips = section('现场提示');
-    line(
-      tips,
-      '① 用玩家编号邀请队友。② 验证成功净赚 1 分，失败扣 1 分。③ 第 ' +
-        state.duration +
-        ' 分钟锁定联盟。',
+    const sum = el(row, 'td');
+    sums.push(
+      () =>
+        (sum.textContent =
+          keys.reduce((a, b) => a + (b ? Number(inputs[b].value) : 0), 0) +
+          ' 秒'),
     );
-    for (const lane of ['A', 'B']) line(tips, deskText(lane));
-    line(
-      tips,
-      '暂未连接　' +
-        (arrived
-          .filter((r) => !r.online)
-          .map((r) => name(r.n))
-          .join('、') || '无'),
+  }
+  function update() {
+    sums.forEach((f) => f());
+  }
+  function fill(data) {
+    for (const k in inputs) inputs[k].value = data[k];
+    update();
+  }
+  update();
+  const row = actions(body);
+  button(row, '恢复已保存', () => fill(old));
+  button(row, '试玩预设', () => fill(presets));
+  write(
+    row,
+    '保存计时',
+    () => {
+      if (!Object.values(inputs).every((x) => x.reportValidity())) return;
+      run('timers', {
+        version: revision,
+        timers: Object.fromEntries(
+          Object.entries(inputs).map(([k, x]) => [k, x.valueAsNumber]),
+        ),
+      });
+    },
+    '',
+  );
+}
+function settings() {
+  popup('本场规则');
+  const rules = state.monitor.rules;
+  const select = (title, items, value) => {
+    const s = el(el(body, 'label', title + '　'), 'select');
+    for (const [k, v] of items) s.add(new Option(v, k, false, k === value));
+    return s;
+  };
+  const mode = select(
+    '计分组合',
+    [
+      ['H', 'A–H · 基础'],
+      ['I', 'A–I · 扩展'],
+      ['J', 'A–J · 扩展'],
+    ],
+    state.mode,
+  );
+  const duration = select(
+    '全场时长',
+    [
+      [35, '35 分钟'],
+      [28, '28 分钟'],
+    ],
+    state.duration,
+  );
+  const extended = select(
+    '分裂密码',
+    [
+      [false, '原有长度'],
+      [true, '每人两位（2–5 人）'],
+    ],
+    state.extended,
+  );
+  const toggles = Object.entries(games).map(([k, v]) => {
+    const x = el(el(body, 'label', v + '　'), 'input');
+    x.type = 'checkbox';
+    x.checked = rules.games.includes(k);
+    return [k, x];
+  });
+  const limits = [
+    input(body, '联盟开始上限', rules.starts, 1, 99),
+    input(body, '联盟成功上限', rules.wins, 1, 99),
+    input(body, '验证上限', rules.checks, 1, 99),
+  ];
+  const version = state.version;
+  write(
+    body,
+    '保存规则',
+    () => {
+      if (!limits.every((x) => x.reportValidity())) return;
+      const [starts, wins, checks] = limits.map((x) => x.valueAsNumber);
+      run('rules', {
+        mode: mode.value,
+        extended: extended.value === 'true',
+        duration: +duration.value,
+        starts,
+        wins,
+        checks,
+        games: toggles.filter(([, x]) => x.checked).map(([k]) => k),
+        version,
+      });
+    },
+    '',
+  );
+}
+function adjustTime() {
+  popup('加时／减时');
+  const stop = Date.parse(state.stop);
+  const x = input(body, '调整分钟（负数为减时）', 1, -120, 120);
+  const preview = line(body, '');
+  x.oninput = () =>
+    (preview.textContent =
+      '截止时间　' + time(stop) + ' → ' + time(stop + 60000 * x.valueAsNumber));
+  x.oninput();
+  write(body, '预览并确认', () => {
+    if (!x.reportValidity() || !x.valueAsNumber) return;
+    if (stop + 60000 * x.valueAsNumber <= now()) return finish();
+    ask(
+      '确认调时',
+      preview.textContent,
+      'time',
+      { delta: x.valueAsNumber, expected: state.stop },
+      true,
     );
-  } else if (page === 1) {
-    const q = $('search').value.toLowerCase().trim();
-    for (const r of people) {
-      if (
-        !name(r.n).toLowerCase().includes(q) ||
-        ($('absent').checked && r.entered)
-      )
-        continue;
-      const box = section(name(r.n));
-      line(
-        box,
-        [
-          r.enabled === false
-            ? '已停用'
-            : r.entered
-              ? r.online
-                ? '在线'
-                : '离线'
-              : '未入场',
-          r.resource,
-          r.team ? '联盟 ' + code(r.team) : '未结盟',
-        ].join('　'),
+  });
+}
+function finish() {
+  ask(
+    '提前结束游戏',
+    '所有游戏操作将停止，未完成的验证保留扣分。本场结果保留，无法继续。',
+    'finish',
+  );
+}
+function adjust(r) {
+  popup('调整积分 · ' + name(r.player));
+  const x = input(body, '分数变化（负数为扣分）', 1, -999, 999);
+  const preview = line(body, '');
+  x.oninput = () =>
+    (preview.textContent =
+      '当前 ' +
+      Number(r.total).toFixed(2) +
+      ' → 调整后 ' +
+      (+r.total + x.valueAsNumber).toFixed(2));
+  x.oninput();
+  write(body, '下一步', () => {
+    if (x.reportValidity() && x.valueAsNumber)
+      ask(
+        '确认调分',
+        name(r.player) + '　' + preview.textContent,
+        'score',
+        { n: r.player, delta: x.valueAsNumber, expected: r.total },
+        true,
       );
-      line(box, '验证 ' + r.checks + ' 次 · 净分 ' + r.net);
-      button(box, '查看身份与备注', () => person(r));
-    }
-  } else if (page === 2) {
-    for (const team of new Set(joined.map((x) => x.team)))
-      line(
-        section('联盟 ' + code(team)),
-        joined
-          .filter((x) => x.team === team)
-          .map((x) => name(x.n))
-          .join('、'),
-      );
-    const requests = section('邀请记录');
-    for (const [from, to, status] of m.requests || [])
-      line(requests, name(from) + ' → ' + name(to) + ' · ' + status);
-    for (const r of m.rounds || []) {
-      const box = section(
-        (r.demo ? '示范 · ' : '') +
-          games[r.kind] +
-          ' · ' +
-          (states[r.state] || r.state),
-      );
-      line(box, r.members.map(name).join('、'));
-      line(
-        box,
-        '已准备 ' +
-          (r.ready || []).map(name).join('、') +
-          '　已提交 ' +
-          (r.submitted || []).map(Number).map(name).join('、'),
-      );
-    }
-  } else if (page === 3) {
-    for (const lane of ['A', 'B']) {
-      const desk = state.desks?.find((d) => d.lane === lane),
-        box = section(deskText(lane));
-      line(box, desk?.n ? '当前玩家 ' + name(desk.n) : '暂无配对');
-      button(
-        box,
-        desk ? '更换长期链接' : '签发长期链接',
-        () => {
-          if (!desk || confirm('原链接和设备权限会失效，确认更换？'))
-            run(
-              'issue',
-              { lane },
-              (r) =>
-                prompt(
-                  '请私下保存完整链接，仅显示一次',
-                  location.origin + '/station.html#key=' + r.key,
-                ),
-              'station-issue',
-            );
-        },
-        '',
-      );
-      if (desk) {
-        button(box, '解绑设备', () => {
-          if (confirm('解绑后可用原链接在新设备打开。'))
-            run('unbind', { lane });
-        });
-        button(
-          box,
-          '撤销链接',
-          () => {
-            if (confirm('确认撤销验证台 ' + lane + ' 的链接？'))
-              run('close', { lane }, null, 'station-close');
-          },
-          'danger',
-        );
-      }
-    }
-  } else {
-    const box = section('内部排名 · 仅主持人可见');
-    if (!state.results?.length) line(box, '本场锁定后显示结算结果。');
-    for (const r of state.results || [])
-      line(
-        box,
-        '第 ' +
-          r.rank_no +
-          ' 名　' +
-          name(r.player) +
+  });
+}
+function lane(l) {
+  return state.desks?.find((d) => d.lane === l);
+}
+function station(root, l, full) {
+  const d = lane(l),
+    box = el(root, 'section'),
+    row = el(box, 'div', null, 'row');
+  el(row, 'h2', '验证台 ' + l);
+  el(
+    row,
+    'span',
+    !d
+      ? '未签发'
+      : d.connected
+        ? '● 已连接'
+        : d.bound
+          ? '暂时离线'
+          : '等待设备',
+    'accent',
+  );
+  line(
+    box,
+    d?.n
+      ? name(d.n) +
           '　' +
-          Number(r.total).toFixed(2) +
-          ' 分　联盟 ' +
-          (r.combination || '—') +
-          ' ' +
-          r.alliance +
-          '　愿望 ' +
-          r.wish_points +
-          '　验证 ' +
-          r.verification,
+          (games[d.kind] || '已配对') +
+          '　' +
+          (states[d.state] || '等待开始')
+      : '暂无配对',
+  );
+  if (!full) return;
+  const ops = actions(box);
+  if (d) {
+    for (const [op, label] of [
+      ['clear', '清场'],
+      ['unbind', '解绑设备'],
+    ]) {
+      write(ops, label, () => {
+        const desc = '仅影响 ' + l + ' 台。' + (d.n ? name(d.n) : '');
+        const fields = { lane: l, round: d.round, pair: d.until };
+        if (d.state !== 'playing') return ask(label, desc, op, fields);
+        popup(label + ' · ' + l + ' 台');
+        line(body, desc);
+        const row = actions(body);
+        for (const fault of [false, true])
+          button(row, fault ? '故障冲销' : '正常终止', () =>
+            ask(
+              label,
+              desc + (fault ? ' · 返还次数并冲销积分' : ' · 已扣分保留'),
+              op,
+              { ...fields, fault },
+              true,
+            ),
+          );
+      });
+    }
+    write(
+      ops,
+      '撤销链接',
+      () =>
+        ask(
+          '撤销链接',
+          l + ' 台原链接将失效',
+          'close',
+          { lane: l },
+          false,
+          'station-close',
+        ),
+      'danger',
+    );
+  }
+  write(ops, d ? '更换长期链接' : '签发长期链接', () => {
+    if (!d || confirm('更换 ' + l + ' 台链接？原链接和设备将失效。'))
+      run(
+        'issue',
+        { lane: l },
+        (r) =>
+          prompt(
+            '请私下保存完整链接，仅显示一次',
+            location.origin + '/station.html#key=' + r.key,
+          ),
+        'station-issue',
+      );
+  });
+}
+function overview() {
+  const people = state.people,
+    entered = people.filter((p) => p.entered),
+    joined = entered.filter((p) => p.team),
+    metrics = el(view, 'div', null, 'metrics');
+  for (const [title, num] of [
+    ['已入场 / 本场人数', entered.length + ' / ' + people.length],
+    ['未结盟', entered.length - joined.length],
+    ['联盟数量', new Set(joined.map((p) => p.team)).size],
+    ['剩余情报', state.monitor.stock - state.monitor.held],
+    ['已预留', state.monitor.held],
+  ]) {
+    el(el(metrics, 'div', title, 'metric'), 'b', num);
+  }
+  const grid = el(view, 'div', null, 'grid'),
+    box = el(grid, 'section', null, 'maincard'),
+    col = el(grid, 'div', null, 'stack');
+  for (const l of ['A', 'B']) station(col, l, false);
+  const active = state.start && !locked();
+  el(
+    box,
+    'small',
+    '场次控制　/　' + state.duration + ' 分钟　·　组合 A–' + state.mode,
+  );
+  el(
+    box,
+    'h2',
+    state.paused
+      ? '已暂停 · ' + (briefing() ? '讲解' : '自由博弈')
+      : locked()
+        ? '本场已结束'
+        : active
+          ? briefing()
+            ? '规则讲解中'
+            : '自由博弈中'
+          : state.admission
+            ? '等待玩家入场'
+            : '准备开放入场',
+  );
+  line(
+    box,
+    locked()
+      ? '请核对内部结果，再决定是否重置。'
+      : active
+        ? '截止时间　' + time(state.stop)
+        : '尚未入场 ' +
+          (people.length - entered.length) +
+          ' 人　·　请核对玩家卡和验证台。',
+  );
+  const row = actions(box);
+  if (!state.start) {
+    if (state.count) write(row, '本场人数', editRoster);
+    write(row, '本场规则', settings);
+  }
+  button(row, '挑战计时', timers);
+  if (!state.start && !state.count)
+    write(
+      box,
+      '初始化玩家卡',
+      () => {
+        popup('初始化玩家卡');
+        const n = input(body, '卡片数量', 24, Math.max(2, people.length), 24);
+        write(
+          body,
+          '生成私人打印稿',
+          () => {
+            if (n.reportValidity()) makeBatch(1, n.valueAsNumber);
+          },
+          '',
+        );
+      },
+      '',
+    );
+  else if (!state.start)
+    write(
+      box,
+      state.admission ? '开始游戏' : '开放入场',
+      () => {
+        if (
+          !state.admission ||
+          confirm(
+            '尚未入场 ' + (people.length - entered.length) + ' 人，开始游戏？',
+          )
+        )
+          run(state.admission ? 'start' : 'open');
+      },
+      '',
+    );
+  else if (active) {
+    if (!state.paused) write(row, '加时／减时', adjustTime);
+    const next = actions(box);
+    write(
+      next,
+      state.paused ? '继续游戏' : '暂停游戏',
+      () => run(state.paused ? 'resume' : 'pause'),
+      state.paused || !briefing() ? '' : 'secondary',
+    );
+    if (briefing() && !state.paused)
+      write(next, '结束讲解，立即开玩', () => run('endBriefing'), '');
+  } else button(box, '查看内部结果', () => go(6), '');
+  const danger = section('谨慎操作');
+  danger.className = 'dangerzone';
+  const ops = actions(danger);
+  if (active) write(ops, '提前结束游戏', finish, 'danger');
+  const reset = state.start ? '重置游戏' : '取消本场';
+  if (state.count || state.start)
+    write(
+      ops,
+      reset,
+      () =>
+        ask(
+          reset,
+          '将关闭入场，清除本场 ' +
+            entered.length +
+            ' 人的入场状态、备注及游戏进度。原链接、卡片、人数与设置保留。',
+          state.start ? 'reset' : 'cancelSession',
+        ),
+      'danger',
+    );
+}
+function table(heads, rows, root = view) {
+  const wrap = el(root, 'div', null, 'scroll'),
+    t = el(wrap, 'table'),
+    h = t.createTHead().insertRow(),
+    b = t.createTBody();
+  for (const title of heads) el(h, 'th', title);
+  for (const row of rows) {
+    const tr = b.insertRow();
+    for (const v of row) {
+      const td = tr.insertCell();
+      if (typeof v === 'function') v(td);
+      else td.textContent = v ?? '—';
+    }
+  }
+  if (!rows.length) line(wrap, '暂无记录');
+}
+function edit(td, r) {
+  const group = el(td, 'div', null, 'inline'),
+    x = el(group, 'input');
+  x.value = drafts.get(r.n)?.value ?? r.note ?? '';
+  x.placeholder = '姓名／备注';
+  x.maxLength = 120;
+  x.setAttribute('aria-label', code(r.n) + ' 私人备注');
+  const b = write(group, drafts.get(r.n)?.status || '保存', async () => {
+    const draft = { value: x.value, status: '保存中' };
+    drafts.set(r.n, draft);
+    b.textContent = draft.status;
+    x.disabled = true;
+    await run('note', { n: r.n, note: x.value }, () => drafts.delete(r.n));
+    x.disabled = false;
+    b.textContent = drafts.has(r.n) ? '重试' : '已保存';
+  });
+  x.oninput = () => {
+    drafts.set(r.n, { value: x.value, status: '保存' });
+    b.textContent = '保存';
+  };
+}
+function roundActions(td, r) {
+  const group = el(td, 'div', null, 'inline'),
+    who = r.members.map(name).join('、');
+  if (['waiting', 'playing'].includes(r.state)) {
+    write(group, '取消挑战', () => {
+      popup('取消挑战');
+      line(body, who);
+      const a = actions(body);
+      for (const fault of [false, true])
+        button(a, fault ? '技术故障' : '正常终止', () =>
+          ask(
+            '取消挑战',
+            who + (fault ? ' · 返还次数并冲销扣分' : ' · 保留已用次数及扣分'),
+            'cancelRound',
+            { round: r.id, fault },
+            true,
+          ),
+        );
+    });
+  } else if (!r.demo && r.start)
+    write(group, '返还次数', () => {
+      popup('返还次数 · ' + games[r.kind]);
+      line(body, r.id);
+      for (const n of r.members)
+        write(body, name(n), () =>
+          ask(
+            '返还次数',
+            name(n) +
+              ' · ' +
+              games[r.kind] +
+              ' · 验证将冲销原扣分与奖励，联盟情报保留。',
+            'refund',
+            { round: r.id, n },
+            true,
+          ),
+        );
+    });
+}
+const opsText = {
+  init: '初始化卡片',
+  replace: '更换卡片',
+  note: '保存备注',
+  open: '开放入场',
+  start: '开始游戏',
+  reset: '重置游戏',
+  cancelSession: '取消本场',
+  finish: '提前结束',
+  endBriefing: '结束讲解',
+  pause: '暂停游戏',
+  resume: '继续游戏',
+  time: '调时',
+  timers: '挑战计时',
+  rules: '本场规则',
+  toggle: '卡片状态',
+  setRoster: '本场人数',
+  clear: '清场',
+  unbind: '解绑',
+  refund: '返还次数',
+  score: '调整积分',
+  cancelRound: '取消挑战',
+  dissolve: '解散联盟',
+};
+function render() {
+  if (!state) return;
+  dirtyView = false;
+  const positions = [...view.querySelectorAll('.scroll')].map((x) => [
+    x.scrollLeft,
+    x.scrollTop,
+  ]);
+  $('title').textContent = state.title + ' · ' + state.id.slice(0, 6);
+  $('heading').textContent = tabs[page];
+  $('tools').hidden = ![1, 2, 5, 6, 7].includes(page);
+  $('absentLabel').hidden = page !== 1;
+  $('search').placeholder =
+    page === 7 ? '场次、时间、操作、编号、轮次、台号' : '搜索编号或姓名';
+  view.replaceChildren();
+  const q = $('search').value.trim().toLowerCase(),
+    match = (...values) => values.join(' ').toLowerCase().includes(q);
+  const people = state.people || [],
+    m = state.monitor;
+  if (page === 0) overview();
+  if (page === 1)
+    table(
+      ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],
+      people
+        .filter(
+          (r) =>
+            match(name(r.n), r.resource) &&
+            (!$('absent').checked || !r.entered),
+        )
+        .map((r) => [
+          code(r.n),
+          (td) => edit(td, r),
+          r.resource,
+          !r.enabled
+            ? '已停用'
+            : !r.entered
+              ? '未入场'
+              : r.online
+                ? '在线'
+                : '离线',
+          r.team ? code(r.team) : '—',
+          r.net,
+          (td) => button(td, '查看身份', () => person(r)),
+        ]),
+    );
+  if (page === 2) {
+    const teams = [...new Set(people.map((r) => r.team).filter(Boolean))];
+    table(
+      ['联盟', '成员', '操作'],
+      teams
+        .map((id) => [
+          id,
+          people
+            .filter((p) => p.team === id)
+            .map((p) => name(p.n))
+            .join('、'),
+        ])
+        .filter((x) => match(...x))
+        .map(([id, who]) => [
+          code(id),
+          who,
+          (td) =>
+            write(
+              td,
+              '解散联盟',
+              () =>
+                ask(
+                  '解散联盟',
+                  who + ' · 取消当前挑战，保留情报及已用次数。',
+                  'dissolve',
+                  {
+                    n: id,
+                    members: people
+                      .filter((p) => p.team === id)
+                      .map((p) => p.n),
+                  },
+                  true,
+                ),
+              'danger',
+            ),
+        ]),
+    );
+    el(view, 'h2', '全场挑战记录');
+    table(
+      ['轮次', '游戏', '成员', '进度', '状态', '记忆＋作答', '余秒', '操作'],
+      (m.rounds || [])
+        .filter((r) => match(r.id, games[r.kind], ...r.members.map(name)))
+        .map((r) => [
+          r.id.slice(0, 6),
+          (r.demo ? '示范 · ' : '') + games[r.kind],
+          r.members.map(name).join('、'),
+          (r.state === 'waiting' ? r.ready : r.submitted)?.length +
+            '/' +
+            r.members.length,
+          states[r.state] || '已结束',
+          r.timing ? r.timing.watch + ' + ' + r.timing.answer : '—',
+          r.left,
+          (td) => roundActions(td, r),
+        ]),
+    );
+    const requests = el(view, 'details');
+    el(requests, 'summary', '邀请记录');
+    for (const [from, to, status] of m.requests || [])
+      line(
+        requests,
+        name(from) +
+          ' → ' +
+          name(to) +
+          ' · ' +
+          ({
+            pending: '待回应',
+            joined: '已加入',
+            voting: '表决中',
+            expired: '已过期',
+            declined: '拒绝',
+          }[status] || '已处理'),
       );
   }
+  if (page === 3) {
+    const box = section('挑战计时');
+    line(box, '单位为秒 · 每轮另加 3 秒准备倒数');
+    table(
+      ['游戏', '记忆', '作答', '合计'],
+      Object.entries(games).map(([k, v]) => {
+        const a = state.timers[k + 'Watch'] || 0,
+          b = state.timers[k + 'Answer'] || state.timers[k];
+        return [v, a || '—', b, a + b];
+      }),
+      box,
+    );
+    const row = actions(box);
+    button(row, '挑战计时', timers, '');
+    if (!state.start) button(row, '本场规则', settings);
+  }
+  if (page === 4) {
+    const grid = el(view, 'div', null, 'grid');
+    for (const l of ['A', 'B']) station(grid, l, true);
+  }
+  if (page === 5)
+    table(
+      ['编号', '情报', '答案', '库存', '持有人', '验证记录'],
+      (state.intel || [])
+        .filter((r) =>
+          match(
+            r.id,
+            r.text,
+            ...r.owners.map(name),
+            ...r.verify.map((v) => name(v[0])),
+          ),
+        )
+        .map((r) => [
+          r.id,
+          r.text,
+          r.truth ? '真实' : '错误',
+          r.held ? '已预留' : r.owners.length ? '已发放' : '可用',
+          r.owners.map(name).join('、'),
+          r.verify
+            .map(([n, s]) => name(n) + ' ' + (states[s] || '已处理'))
+            .join('、'),
+        ]),
+    );
+  if (page === 6) {
+    el(
+      view,
+      'h2',
+      locked() ? '最终结果 · 仅主持人可见' : '即时估分 · 尚未结算',
+    );
+    table(
+      ['名次', '玩家', '联盟', '愿望', '验证', '调整', '总分', '操作'],
+      (state.results || [])
+        .filter((r) => match(name(r.player)))
+        .map((r) => [
+          r.rank_no,
+          name(r.player),
+          Number(r.alliance).toFixed(2),
+          r.wish_points,
+          r.verification,
+          r.adjustment,
+          Number(r.total).toFixed(2),
+          (td) => write(td, '调整积分', () => adjust(r)),
+        ]),
+    );
+  }
+  if (page === 7)
+    table(
+      ['场次 / 时间', '操作', '设备', '对象', '变动', '原因', '结果'],
+      (state.logs || [])
+        .map((r) => [
+          r.sid.slice(0, 6) + ' ' + new Date(r.at).toLocaleString('zh-CN'),
+          opsText[r.op] || '验证台操作',
+          r.actor,
+          [r.n ? code(r.n) : '', r.lane, r.round].join(' '),
+          r.change,
+          r.reason,
+          r.ok ? '成功' : '拒绝',
+        ])
+        .filter((row) => match(...row)),
+    );
+  view.querySelectorAll('.scroll').forEach((x, i) => {
+    if (positions[i]) x.scrollTo(...positions[i]);
+  });
 }
-function deskText(lane) {
-  const d = state.desks?.find((x) => x.lane === lane);
-  return (
-    '验证台 ' +
-    lane +
-    ' · ' +
-    (!d ? '未签发' : d.connected ? '已连接' : d.bound ? '离线' : '等待设备')
+function go(i) {
+  filters.set(page, $('search').value);
+  page = i;
+  $('search').value = filters.get(i) || '';
+  $('menu').value = i;
+  Array.from($('tabs').children).forEach((b, j) =>
+    b.toggleAttribute('aria-current', i === j),
   );
+  render();
+  scrollTo(0, 0);
 }
+tabs.forEach((title, i) => {
+  const b = button($('tabs'), title, () => go(i), '');
+  b.dataset.symbol = ['◫', '♙', '◇', '◷', '▣', '✧', '≡', '↺'][i];
+  if (!i) b.setAttribute('aria-current', 'page');
+  $('menu').add(new Option(title, i));
+});
+$('menu').onchange = () => go(+$('menu').value);
 $('search').oninput = render;
 $('absent').onchange = render;
 addEventListener('pagehide', () => logout('已离开控制台'));

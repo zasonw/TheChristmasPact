@@ -1,0 +1,389 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+const sql = async (q, ...args) => (await db.query(q, args)).rows[0]?.v;
+try {
+  await db.exec(`create role anon; create role authenticated;create schema auth;create table auth.users(id uuid primary key);
+insert into auth.users values(gen_random_uuid());create function auth.uid() returns uuid language sql as 'select id from auth.users';`);
+  for (const f of readdirSync('supabase/migrations').sort())
+    if (!f.includes('trial_clock'))
+      await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'));
+  await db.exec('insert into pact_admin.moderators select id from auth.users');
+  let id = await sql(
+    "insert into pact_admin.sessions(title) values ('trial') returning id v",
+  );
+  const roster = await sql("select pact_moderator_roster($1,'resize',4) v", id);
+  await db.exec(`delete from pact_admin.moderators;
+insert into pact_admin.worker_credentials values(sha256(convert_to(repeat('a',64),'UTF8')));
+insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',sha256(convert_to(repeat('b',64),'UTF8')),now()+interval '1 day');`);
+  const call = (role, dev, op, payload = {}, issued = 'c') =>
+    sql(
+      "select pact_worker(repeat('a',64),$1, $2,$3,$4,$5,'local') v",
+      role,
+      op,
+      dev.repeat(64),
+      JSON.stringify(payload),
+      issued.repeat(64),
+    );
+  const host = (...args) => call('admin', 'c', ...args);
+  assert.equal((await host('exchange', { key: 'b'.repeat(64) })).reuse, false);
+  assert.equal((await host('session')).id, id);
+  const sample = {
+    players: {
+      1: ['X', 'S01', 'Y'],
+      2: ['Y', 'S02', 'X'],
+      3: ['X', 'S01', 'Y'],
+      4: ['Y', 'S02', 'X'],
+    },
+    initial: { S01: ['X', 'one'], S02: ['Y', 'two'] },
+    clues: { 5: ['sample', false] },
+    pools: [{ id: 'test', resources: ['X', 'Y'], points: 40 }],
+  };
+  sample.players[5] = sample.players[1];
+  await sql(
+    "insert into pact_admin.event_content values('2.3',$1)",
+    JSON.stringify(sample),
+  );
+  const users = await host('trial', { game: id, op: 'setup' });
+  assert.ok(users.length, JSON.stringify(users));
+  const control = (op, fields = {}) =>
+    host('control', { sessionId: id, op, ...fields });
+  for (const [lane, k] of [
+    ['A', '1'],
+    ['B', '2'],
+  ]) {
+    assert.equal(
+      (await host('station-issue', { lane, sessionId: id }, k)).state,
+      'WAITING',
+    );
+    assert.equal(
+      (await call('station', k, 'exchange', { key: k.repeat(64) }, k)).reuse,
+      false,
+    );
+  }
+  const cards = Array.from({ length: 5 }, (_, i) => ({
+    qr: String(i + 1).repeat(64),
+    pin: String(i).padStart(6, '0'),
+  }));
+  const redeem = (key, proof) => call('player', '', 'redeem', { key, proof });
+  assert.ok((await redeem(cards[0].pin)).error);
+  assert.ok((await control('init', { cards })).ok);
+  sample.pools = [{ id: 'A', resources: ['X', 'Y'], points: 20 }];
+  sample.clues = Object.fromEntries(
+    Array.from({ length: 48 }, (_, j) => [j + 1, ['测试情报' + (j + 1), true]]),
+  );
+  await sql(
+    "insert into pact_admin.event_content values('2.7',$1)",
+    JSON.stringify(sample),
+  );
+  const ok = (x) => {
+    assert.ok(x && !x.error, JSON.stringify(x?.error));
+    return x;
+  };
+  id = ok(await control('cancelSession')).id;
+  const status = () => control('status');
+  for (const [mode, count] of [
+    ['J', 48],
+    ['I', 44],
+    ['H', 40],
+  ]) {
+    ok(
+      await control('rules', {
+        version: (await status()).version,
+        mode,
+        extended: false,
+        starts: 4,
+        wins: 3,
+        checks: 3,
+        duration: 35,
+        games: ['split', 'cards'],
+      }),
+    );
+    assert.equal((await status()).intel.length, count);
+  }
+  let { version, timers } = await status();
+  Object.assign(timers, {
+    split: 15,
+    cardsWatch: 10,
+    cardsAnswer: 10,
+    spotWatch: 15,
+  });
+  ok(await control('timers', { version, timers }));
+  assert.ok((await control('timers', { version, timers })).error);
+  ok(await control('open'));
+  const keys = [null];
+  for (const card of cards) keys.push(ok(await redeem(card.pin)).token);
+  const play = (n, op = 'status', data = {}) =>
+    sql('select pact_play($1,$2,$3) v', keys[n], op, JSON.stringify(data));
+  const desk = (i, op = 'status', data = {}) =>
+    call('station', String(i), op, { sessionId: id, ...data });
+  ok(await control('start'));
+  ok(await control('pause'));
+  assert.ok((await play(1, 'invite', { n: 2 })).error);
+  ok(await control('resume'));
+  ok(await control('endBriefing'));
+  ok(await play(1, 'invite', { n: 2 }));
+  ok(await play(2, 'accept', { id: (await play(2)).requests[0].id }));
+  assert.deepEqual((await play(1)).rules.games, []);
+  for (const x of await Promise.all(
+    [1, 2].map((n) => play(n, 'draw', { epoch: 0 })),
+  ))
+    ok(x);
+  assert.equal((await play(2)).gift, 'split');
+  const begin = async (kind, demo = false) => {
+    ok(await play(1, 'open', { kind, demo }));
+    const r = (await play(1)).round;
+    for (const n of (await play(1)).members)
+      ok(await play(n, 'ready', { id: r.id }));
+    await sql('update pact_admin.rounds set began=now() where id=$1', r.id);
+    return r.id;
+  };
+  const answer = (n, id, answer) => play(n, 'answer', { id, answer });
+  const splitDemo = await begin('split', true);
+  for (const n of [1, 2]) ok(await answer(n, splitDemo, '7249'));
+  assert.equal((await play(1)).round.state, 'won');
+  assert.equal((await play(1)).epoch, 0);
+  for (const code of ['1111', '0042']) {
+    ok(await play(1, 'draw', { epoch: (await play(1)).epoch }));
+    const r = await begin('split');
+    await sql(
+      "update pact_admin.rounds set solution=to_jsonb('0042'::text) where id=$1",
+      r,
+    );
+    ok(await answer(1, r, code));
+    assert.equal((await play(2)).round.state, 'playing');
+    ok(await answer(2, r, code));
+    ok(await answer(2, r, code));
+    assert.equal((await play(1)).round.state, code === '0042' ? 'won' : 'lost');
+  }
+  const item = (await play(1)).round.item;
+  assert.equal((await play(3)).intel.length, 1);
+  const start = async (i, n) => {
+    ok(await play(n, 'pair', { item }));
+    const { pair } = ok(
+      await desk(i, 'pair', { code: (await play(n)).pair.code }),
+    );
+    const { gift, version } = ok(await desk(i, 'pick', { pair }));
+    assert.equal(gift, 'cards');
+    assert.ok(
+      (await desk(i, 'start', { kind: gift, pair, version: version - 1 }))
+        .error,
+    );
+    return ok(await desk(i, 'start', { kind: gift, pair, version })).round.id;
+  };
+  const a = await start(1, 1),
+    b = await start(2, 2);
+  ok(
+    await control('timers', {
+      version: (await status()).version,
+      timers: { ...timers, cardsWatch: 12 },
+    }),
+  );
+  ok(await control('pause'));
+  const frozen = (await desk(1)).now;
+  assert.equal((await desk(1)).now, frozen);
+  ok(await control('resume'));
+  for (const i of [1, 2]) assert.equal((await desk(i)).rules.watch, 10);
+  const clear = async (lane, round) =>
+    ok(
+      await control('clear', {
+        lane,
+        round,
+        reason: '测试',
+        fault: true,
+        pair: await sql(
+          'select valid_until::text v from pact_admin.stations where sid=$1 and lane=$2',
+          id,
+          lane,
+        ),
+      }),
+    );
+  await clear('A', a);
+  assert.equal((await desk(2)).round.id, b);
+  assert.ok(
+    (await control('refund', { round: a, n: 1, reason: '测试' })).error,
+  );
+  const c = await start(1, 3);
+  assert.equal((await desk(1)).rules.watch, 12);
+  await sql('update pact_admin.rounds set began=now() where id=$1', c);
+  assert.equal(new Set((await desk(1)).round.board).size, 6);
+  await sql(
+    "update pact_admin.rounds set began=now()-interval '13 seconds' where id=$1",
+    c,
+  );
+  assert.ok(!(await desk(1)).round.board && (await desk(1)).round.target);
+  // Exercise every hidden-card target and mistaken suit with controlled fixtures.
+  const six = ['A♠', 'A♥', 'A♦', 'A♣', '2♠', '2♣'];
+  for (let pos = 1; pos <= 6; pos++) {
+    await sql(
+      "update pact_admin.rounds set puzzle=$1,solution=$2,answers='{}',state='playing',ended=null where id=$3",
+      JSON.stringify(six),
+      JSON.stringify([pos]),
+      c,
+    );
+    const view = await desk(1);
+    assert.equal(view.round.target, six[pos - 1]);
+    assert.ok(!view.round.board);
+    const result = await desk(1, 'answer', { pair: view.pair, answer: [pos] });
+    assert.equal(result.round.state, 'won');
+  }
+  assert.equal((await status()).people[2].net, 1);
+  assert.equal((await play(3)).debits[0][4], item !== 5);
+  assert.ok(!(await play(2)).debits[0][4]);
+  await sql(
+    "update pact_admin.rounds set solution='[1]',answers='{}',state='playing',ended=null where id=$1",
+    c,
+  );
+  assert.equal(
+    (await desk(1, 'answer', { pair: (await desk(1)).pair, answer: [2] })).round
+      .state,
+    'lost',
+  );
+  assert.equal((await status()).people[2].net, -1);
+  ok(await control('refund', { round: c, n: 3, reason: '测试' }));
+  assert.equal((await status()).people[2].net, 0);
+  assert.ok(
+    (await control('refund', { round: c, n: 3, reason: '测试' })).error,
+  );
+  await clear('A', c);
+  await clear('B', b);
+  await sql(
+    'update pact_admin.identities set team=(select team from pact_admin.identities where sid=$1 and n=3) where sid=$1 and n>=3',
+    id,
+  );
+  for (const row of (await status()).results) assert.equal(row.alliance, 4);
+  const score = {
+    expected: (await status()).results.find((x) => x.player === 1).total,
+    n: 1,
+    delta: 2,
+    reason: '测试',
+    actionId: crypto.randomUUID(),
+  };
+  ok(await control('score', score));
+  ok(await control('score', score));
+  assert.equal(
+    (await status()).results.find((x) => x.player === 1).adjustment,
+    2,
+  );
+  if (process.env.SCREENSHOTS)
+    await (await import('./screens.mjs')).capture(status, play, desk);
+  const time = async (delta) =>
+    control('time', { delta, expected: (await status()).stop, reason: '测试' });
+  ok(await time(1));
+  ok(await time(-1));
+  assert.ok((await time(-60)).error);
+  const setGames = async (kind) =>
+    sql(
+      "update pact_admin.sessions set trial_rules=jsonb_set(trial_rules,'{games}',$1) where id=$2",
+      JSON.stringify([kind, 'spot']),
+      id,
+    );
+  const draw = async () =>
+    ok(await play(1, 'draw', { epoch: (await play(1)).epoch }));
+  await setGames('order');
+  await draw();
+  for (const sequence of [
+    [1, 2, 3, 4],
+    [4, 3, 2, 1],
+  ]) {
+    const r = await begin('order', true);
+    for (const n of [1, 2]) ok(await answer(n, r, sequence));
+    assert.equal((await play(1)).round.state, 'won');
+  }
+  const order = await begin('order');
+  ok(await answer(1, order, [1, 2, 3, 4]));
+  ok(await answer(2, order, [2, 1, 3, 4]));
+  assert.equal((await play(1)).round.state, 'lost');
+  await setGames('relay');
+  await draw();
+  const demo = await begin('relay', true);
+  assert.equal((await play(1)).round.number, 3);
+  for (const n of [1, 2]) ok(await answer(n, demo, true));
+  await sql(
+    'update pact_admin.identities set team=(select team from pact_admin.identities where sid=$1 and n=1) where sid=$1 and n=3',
+    id,
+  );
+  const relay = await begin('relay');
+  await sql(
+    "update pact_admin.rounds set puzzle='[42,7,19]' where id=$1",
+    relay,
+  );
+  assert.ok((await answer(1, relay, true)).error);
+  for (const n of [2, 3, 1]) ok(await answer(n, relay, true));
+  assert.equal((await play(3)).round.state, 'won');
+  ok(await control('refund', { round: relay, n: 1, reason: '测试' }));
+  ok(await control('refund', { round: relay, n: 2, reason: '测试' }));
+  await draw();
+  const cancelled = await begin('relay');
+  ok(
+    await control('cancelRound', {
+      round: cancelled,
+      fault: true,
+      reason: '测试',
+    }),
+  );
+  assert.equal((await status()).monitor.held, 0);
+  assert.ok((await status()).logs.some((l) => l.op === 'cancelRound' && l.ok));
+  const spot = await sql(
+    'select to_jsonb(pact_admin.prepare(r)) v from pact_admin.rounds r where id=$1',
+    c,
+  );
+  assert.equal(spot.puzzle.length, 6);
+  await sql("update pact_admin.rounds set kind='spot' where id=$1", c);
+  const puzzle = await sql(
+    'select to_jsonb(pact_admin.prepare(r)) v from pact_admin.rounds r where id=$1',
+    c,
+  );
+  assert.equal(puzzle.puzzle[0].length, 9);
+  assert.equal(
+    puzzle.puzzle[0].filter((v, i) => puzzle.puzzle[1][i] !== v).length,
+    3,
+  );
+  // Exhaust all 9 choose 3 solutions in the disposable fixture, in reverse order.
+  let sets = 0;
+  for (let i = 1; i <= 7; i++)
+    for (let j = i + 1; j <= 8; j++)
+      for (let k = j + 1; k <= 9; k++) {
+        await sql(
+          "update pact_admin.rounds set solution=$1,answers='{}',state='playing',ended=null,deadline=now()+interval '1 minute',began=now()-interval '18 seconds' where id=$2",
+          JSON.stringify([i, j, k]),
+          c,
+        );
+        ok(
+          await sql(
+            "select pact_admin.directory_play($1,'answer',$2) v",
+            keys[3],
+            JSON.stringify({ id: c, answer: [k, j, i] }),
+          ),
+        );
+        assert.equal(
+          await sql('select state v from pact_admin.rounds where id=$1', c),
+          'won',
+        );
+        sets++;
+      }
+  assert.equal(sets, 84);
+  ok(await control('dissolve', { members: [1, 2, 3], n: 1, reason: '测试' }));
+  ok(await control('pause'));
+  ok(await control('finish'));
+  assert.ok((await status()).finished);
+  id = ok(await control('reset')).id;
+  assert.equal((await status()).timers.cardsWatch, 12);
+  ok(await control('open'));
+  assert.ok((await redeem(cards[0].pin)).token);
+  ok(await control('toggle', { n: 5, enabled: false }));
+  assert.ok((await redeem(cards[4].pin)).error);
+  ok(await control('toggle', { n: 5, enabled: true }));
+  ok(
+    await control('replace', {
+      n: 5,
+      cards: [{ pin: '678901', qr: 'e'.repeat(64) }],
+    }),
+  );
+  assert.ok((await redeem(cards[4].pin)).error);
+  assert.ok((await redeem('678901')).token);
+  console.log('v2.7 PASS');
+} finally {
+  await db.close();
+}

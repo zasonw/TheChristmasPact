@@ -7,6 +7,7 @@ const game = $('game'),
   ticket = $('ticket');
 const names = {
   split: '分裂密码',
+  relay: '礼物接力',
   order: '默契排列',
   spot: '图片找不同',
   cards: '扑克牌记忆',
@@ -161,11 +162,34 @@ async function sync(op = 'status', data) {
     $('login').hidden = true;
     synced = performance.now();
     const signature = JSON.stringify(
-      activeRound(s.round) ? [s.round, s.active] : { ...s, now: null },
+      activeRound(s.round)
+        ? [s.round, s.active, s.paused, s.stop]
+        : { ...s, now: null },
     );
     if (previous !== signature) {
       if (s.round?.id !== turn) scrollTo(0, 0);
+      const focused = document.activeElement;
+      if (
+        focused?.tagName === 'INPUT' &&
+        game.contains(focused) &&
+        !s.paused &&
+        s.active &&
+        !activeRound(s.round)
+      )
+        return;
+      const caret =
+        focused?.matches('.secret') &&
+        !s.paused &&
+        s.round?.state === 'playing' &&
+        !s.round.submitted
+          ? [focused.selectionStart, focused.selectionEnd]
+          : null;
       render(s);
+      if (caret) {
+        const input = game.querySelector('.secret');
+        input?.focus({ preventScroll: true });
+        input?.setSelectionRange(...caret);
+      }
       previous = signature;
     }
     tick();
@@ -185,7 +209,7 @@ async function sync(op = 'status', data) {
   }
 }
 function tick() {
-  if (!state) return;
+  if (!state || state.paused) return;
   const now = Date.parse(state.now) + performance.now() - synced;
   const remaining = (end) =>
     Math.max(0, Math.ceil((Date.parse(end) - now) / 1000));
@@ -251,7 +275,8 @@ function field(root, label, value = '') {
 }
 const labels = ['', '🎁 礼物', '🔔 铃铛', '🍭 糖果杖', '⭐ 星星'];
 const rules = {
-  split: '大声报出位置和数字，由发起人拼出完整密码，只能提交一次。',
+  split: '报出你的位置和数字。每位成员都要输入完整密码并确认一次。',
+  relay: '先互报礼物号码，再按从小到大的顺序各送出一次。',
   order: '口头商量图案顺序。每个人都按约定顺序点击四张卡，再各自提交。',
   spot: '先看图，再点出三处变化。点已标记的位置可取消。',
   cards: '记住六张牌的位置。翻面后选出最强的五张。',
@@ -355,6 +380,7 @@ function choices(box, k) {
 }
 function instructions(k) {
   const box = section(names[k]);
+  help(box, k);
   add(box, 'p', rules[k]);
   if (page === 'intel')
     add(
@@ -444,7 +470,55 @@ function board(root, r, review = false) {
     update();
   }
 }
+function help(box, k) {
+  const b = button(
+    box,
+    '？怎么玩',
+    () => {
+      const d = add(document.body, 'dialog');
+      add(d, 'h3', names[k]);
+      add(d, 'p', rules[k]);
+      add(d, 'p', '查看帮助不会暂停计时。');
+      button(d, '知道了', () => d.close());
+      d.onclose = () => d.remove();
+      d.showModal();
+    },
+    true,
+  );
+  b.className = 'secondary help';
+}
 function password(root, r) {
+  if (state.modern) {
+    const clues = add(root, 'div');
+    clues.className = 'clues';
+    for (const [pos, digit] of r.cells) {
+      const c = add(clues, 'div', '第 ' + pos + ' 位');
+      add(c, 'b', digit);
+    }
+    const x = field(
+      root,
+      '输入完整密码 · ' + r.length + ' 位',
+      answer.join(''),
+    );
+    x.maxLength = r.length;
+    x.autocomplete = 'off';
+    x.className = 'secret';
+    const submit = button(root, '确认提交', () =>
+      sync('answer', { id: r.id, answer: x.value }),
+    );
+    submit.className = 'submit';
+    x.oninput = () => {
+      x.value = x.value.replace(/[^0-9]/g, '');
+      answer = [...x.value];
+      submit.disabled = answer.length !== r.length;
+    };
+    x.oninput();
+    x.onkeydown = (e) => {
+      if (e.key === 'Enter') submit.click();
+    };
+    return;
+  }
+
   add(root, 'p', '共 ' + r.length + ' 格 · ' + code(r.leader) + ' 负责提交');
   for (const [i, v] of r.cells) add(root, 'h2', '第 ' + i + ' 格是 ' + v);
   if (state.n !== r.leader) {
@@ -474,9 +548,11 @@ function password(root, r) {
 }
 function challenge(r, n) {
   const box = section((r.demo ? '示范中 · ' : '') + names[r.kind]);
+  if (!r.station) help(box, r.kind);
   if (r.state === 'waiting') {
     add(box, 'p', r.demo ? '等待一位队友加入示范' : '全员准备后自动开始');
-    if (r.kind === 'split') add(box, 'p', '由 ' + code(r.leader) + ' 提交');
+    if (!state.modern && r.kind === 'split')
+      add(box, 'p', '由 ' + code(r.leader) + ' 提交');
     if (!r.demo) {
       for (const i of r.players)
         add(box, 'p', code(i) + (r.ready.includes(i) ? ' 已准备' : ' 未准备'));
@@ -493,10 +569,22 @@ function challenge(r, n) {
       add(task, 'p', '请在主持人的验证台完成挑战。结果会自动显示在这里。');
       return;
     }
+    if (state.modern)
+      add(
+        task,
+        'p',
+        '全队进度　' + r.sent.length + ' / ' + r.players.length,
+      ).className = 'progress';
     if (r.countdown) add(task, 'p', rules[r.kind]);
     else if (r.submitted) add(task, 'p', '已提交，等待队友');
     else if (r.kind === 'split') password(task, r);
-    else {
+    else if (r.kind === 'relay') {
+      add(task, 'p', '你的礼物号码');
+      add(task, 'strong', r.number).className = 'number';
+      button(task, '送出礼物', () =>
+        sync('answer', { id: r.id, answer: true }),
+      ).className = 'submit';
+    } else {
       add(
         task,
         'p',
@@ -544,7 +632,8 @@ function challenge(r, n) {
         : why[r.state] || states[r.state],
     );
     if (r.demo) {
-      if (r.kind === 'order')
+      if (r.kind === 'relay') add(box, 'p', '按 3 → 8 的顺序送出。');
+      else if (r.kind === 'order')
         for (const [id, list] of Object.entries(r.answers || {}))
           add(
             box,
@@ -642,7 +731,22 @@ function teamPage(s) {
     const games = section('联盟挑战');
     const played = s.history?.length || 0;
     add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
-    for (const k of ['split', 'order']) choices(games, k);
+    if (!s.modern) for (const k of ['split', 'order']) choices(games, k);
+    else if (s.gift) choices(games, s.gift);
+    else {
+      add(games, 'p', '打开任意礼盒。第一位成员的选择将为全队锁定本轮挑战。');
+      const gifts = add(games, 'div');
+      gifts.className = 'gifts';
+      for (const label of ['雪花', '松枝', '冬星'].slice(0, s.giftCount)) {
+        const b = button(
+          gifts,
+          '🎁',
+          () => sync('draw', { epoch: s.epoch, label }),
+          true,
+        );
+        add(b, 'span', label);
+      }
+    }
   }
   const invite = section('邀请队友');
   const input = field(
@@ -699,10 +803,7 @@ function intelPage(s) {
   const box = section('我的情报');
   const label = (id) =>
     s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id;
-  const remaining = Math.max(
-    0,
-    Math.min(3, s.rules.checks) - (s.debits?.length || 0),
-  );
+  const remaining = Math.max(0, s.rules.checks - (s.debits?.length || 0));
   const list = new Map(s.intel);
   if (s.managed && s.active) {
     add(
@@ -870,6 +971,15 @@ function render(s) {
   bar.className = 'gamebar';
   add(bar, 'strong').id = 'clockGame';
   add(bar, 'div').id = 'warning';
+  if (s.paused) {
+    add(
+      section('游戏已暂停'),
+      'p',
+      '倒数已冻结。主持人继续后，将自动恢复本轮。',
+    );
+    return;
+  }
+  if (s.modern && kind && kind !== s.gift) kind = null;
   if (show) {
     if (!guard && activeRound(r)) {
       history.pushState(null, '', location.href);

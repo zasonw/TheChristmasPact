@@ -14,8 +14,7 @@ const games = {
   },
   cards: {
     name: '扑克牌记忆',
-    guide:
-      '记住六张牌的位置。翻面后选五张组成最强牌型，再确认提交。由强到弱为同花顺、四条、葫芦、同花、顺子、三条、两对、一对、高牌。',
+    guide: '记住六张牌的点数、花色和位置。翻面后，点选指定牌原来的位置并确认。',
   },
 };
 const symbols = [
@@ -74,6 +73,7 @@ function pairScreen() {
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
   const field = add('input', '');
   field.placeholder = '8 位配对码';
+  field.inputMode = 'numeric';
   field.autocomplete = 'off';
   field.maxLength = 8;
   action('确认配对', () => sync('pair', { code: field.value.trim() }));
@@ -92,8 +92,13 @@ function menu() {
         String(state.item).padStart(3, '0') +
         ' · 选定后无法更换。示范免费。',
     );
-    for (const label of ['🎁 雪花', '🎁 松枝'])
-      action(label, () => sync('pick', { label }));
+    const gifts = add('div', '');
+    gifts.className = 'gifts';
+    for (const label of ['雪花', '松枝']) {
+      const b = add('button', '🎁', gifts);
+      add('span', label, b);
+      b.onclick = () => sync('pick', { label });
+    }
     action('取消配对', () => sync('clear'), true);
     return;
   }
@@ -133,74 +138,103 @@ function confirmCharge() {
       ? '开始即扣 1 分。答错或超时也会扣分。'
       : '开始扣 1 分。成功加 2 分，净赚 1 分。答错或超时净扣 1 分。',
   );
-  action('开始验证（−1分）', () => sync('start', { kind }));
+  const version = state.version;
+  if (state.modern)
+    add(
+      'p',
+      '剩余 ' +
+        state.remaining +
+        ' 次　·　记忆 ' +
+        state.rules.watch +
+        ' 秒　·　作答 ' +
+        state.rules.answer +
+        ' 秒',
+    );
+  action('开始验证（−1分）', () => sync('start', { kind, version }));
   action('返回', details, true);
 }
 function board(values, count, onSubmit, hints = []) {
   const grid = add('div', '');
-  grid.className = 'board';
+  grid.className = 'board ' + (kind === 'cards' ? 'poker' : 'spot');
   const picks = new Set();
   const submit = count ? action('确认提交', () => onSubmit([...picks])) : null;
-  if (submit) submit.disabled = true;
+  if (submit) {
+    submit.disabled = true;
+    submit.textContent = '确认提交 · 已选 0/' + count;
+    submit.className = 'send';
+  }
   values.forEach((value, i) => {
     const cell = add('button', value, grid);
+    if (kind === 'cards')
+      cell.classList.add(
+        /[♦♥]/.test(value) ? 'red' : /[♣♠]/.test(value) ? 'black' : 'back',
+      );
     const position = i + 1;
     if (hints.includes(position)) cell.className = 'hint';
     cell.disabled = !count;
     cell.onclick = () => {
+      if (count === 1 && !picks.has(position)) {
+        picks.clear();
+        grid.querySelectorAll('.chosen').forEach((b) => {
+          b.classList.remove('chosen');
+          b.dataset.mark = '';
+        });
+      }
       if (picks.has(position)) picks.delete(position);
       else if (picks.size < count) picks.add(position);
       cell.classList.toggle('chosen', picks.has(position));
       cell.dataset.mark = picks.has(position) ? '✓' : '';
       submit.disabled = picks.size !== count;
-      submit.textContent = '确认提交 · ' + picks.size + '/' + count;
+      submit.textContent = '确认提交 · 已选 ' + picks.size + '/' + count;
     };
   });
 }
 function demo() {
   const spot = kind === 'spot';
-  const sample = spot
-    ? ['🎄', '🎁', '⭐']
-    : ['A♠', 'A♥', 'A♦', 'K♣', 'K♦', '2♣'];
+  const sample = spot ? ['🎄', '🎁', '⭐'] : ['8♥', 'A♠', 'Q♦'];
   show(
     '示范 · 不限时',
-    spot
-      ? '记住这三个图案，注意中间的礼物。'
-      : '三张 A 和两张 K 是葫芦。记住前五个位置，舍弃最后的 2。',
+    spot ? '记住三个图案，留意中间的礼物。' : '记住黑桃 A 在哪一格。',
   );
   board(sample, 0);
   action(spot ? '查看第二幅图' : '翻面练习', () => {
     show(
-      '跟着绿框点选',
-      spot
-        ? '点出变成铃铛的那一格。正式轮有三处变化。'
-        : '点选前五张牌，再确认提交。正式轮没有绿框提示。',
+      spot ? '找到变化的位置' : '请找出 A♠（黑桃 A）',
+      '点选绿框内的位置，再确认提交。',
     );
-    const hints = spot ? [2] : [1, 2, 3, 4, 5];
     board(
-      spot ? ['🎄', '🔔', '⭐'] : ['1', '2', '3', '4', '5', '6'],
-      hints.length,
-      (picks) => {
-        const correct = hints.every((i) => picks.includes(i));
+      spot ? ['🎄', '🔔', '⭐'] : ['1', '2', '3'],
+      1,
+      ([n]) => {
         show(
-          correct ? '示范完成' : '再看一次答案',
-          spot ? '中间的礼物变成了铃铛。' : '三张 A 和一对 K 组成葫芦。',
+          n === 2 ? '示范完成' : '再看一次答案',
+          spot ? '中间的礼物变成了铃铛。' : '黑桃 A 在第 2 格。',
         );
-        board(spot ? ['🎄', '🔔', '⭐'] : sample, 0, null, hints);
+        board(spot ? ['🎄', '🔔', '⭐'] : sample, 0, null, [2]);
         action('再玩一次', demo, true);
         action('准备正式验证', confirmCharge);
         if (token) action('换个游戏', menu, true);
-        else action('取消配对', () => sync('clear'), true);
+        else action('暂时离开', () => sync('clear'), true);
       },
-      hints,
+      [2],
     );
     action('退出示范', details, true);
   });
   action('退出示范', details, true);
 }
+function targetText(card) {
+  const suit = card.slice(-1),
+    title = { '♠': '黑桃', '♥': '红桃', '♦': '方块', '♣': '梅花' }[suit];
+  return '请找出 ' + card + '（' + title + ' ' + card.slice(0, -1) + '）';
+}
 function render() {
   $('instructions').close();
   $('clock').textContent = '';
+  $('who').textContent = state.n
+    ? code(state.n) + ' · I-' + String(state.item).padStart(3, '0')
+    : '';
+  if (state.paused)
+    return show('游戏已暂停', '本轮计时已冻结，请等待主持人继续。');
   if (state.idle) return pairScreen();
   const r = state.round;
   if (!r) return menu();
@@ -226,11 +260,19 @@ function render() {
   }
   if (r.countdown) return show('准备开始', games[kind].guide);
   const spot = kind === 'spot';
-  show(r.watch ? '请记住画面' : spot ? '找出三处变化' : '选择最强的五张牌');
+  show(
+    r.watch
+      ? '请记住画面'
+      : spot
+        ? '找出三处变化'
+        : r.target
+          ? targetText(r.target)
+          : '请按原规则选择五张牌',
+  );
   const values = spot
     ? r.board.map((v, i) => Array.from(symbols[i])[v])
     : r.board || ['1', '2', '3', '4', '5', '6'];
-  board(values, r.watch ? 0 : spot ? 3 : 5, (answer) => {
+  board(values, r.watch ? 0 : spot ? 3 : r.target ? 1 : 5, (answer) => {
     if (locked || queuedAnswer) return;
     queuedAnswer = { answer, pair: state.pair };
     panel.inert = true;
@@ -239,6 +281,7 @@ function render() {
   });
 }
 function tick() {
+  if (state?.paused) return;
   if (state?.sessionId) {
     const left = state.stop
       ? Math.max(
@@ -266,7 +309,10 @@ function tick() {
   const r = state?.round;
   if (r?.state !== 'playing' || locked) return;
   const now = Date.parse(state.now) + performance.now() - syncedAt;
-  const end = Date.parse(r.countdown || (r.watch ? r.switchAt : r.until));
+  const end = Math.min(
+    Date.parse(r.countdown || (r.watch ? r.switchAt : r.until)),
+    state.stop ? Date.parse(state.stop) : Infinity,
+  );
   const left = Math.max(0, Math.ceil((end - now) / 1000));
   $('clock').textContent =
     (r.countdown ? '倒数 ' : r.watch ? '记忆 ' : '作答 ') + left + ' 秒';
@@ -299,6 +345,11 @@ async function sync(op = 'status', data = {}) {
           op,
           data: { sessionId: state?.sessionId, pair: state?.pair, ...data },
         });
+    $('connection').textContent = '● 已连接';
+    if (snapshot.stale) {
+      signature = null;
+      kind = null;
+    }
     if (snapshot.error) {
       $('notice').textContent = snapshot.error;
       if (op === 'answer') queuedAnswer = null;
@@ -323,6 +374,8 @@ async function sync(op = 'status', data = {}) {
     syncedAt = started;
     const next = JSON.stringify([
       state.sessionId,
+      state.paused,
+      state.round ? null : state.version,
       state.ended,
       state.pair,
       state.round,
@@ -343,6 +396,7 @@ async function sync(op = 'status', data = {}) {
       show('请使用专属链接打开');
       return;
     }
+    $('connection').textContent = '正在同步';
     $('notice').textContent = '连接中，正在恢复本轮状态…';
   } finally {
     busy = false;

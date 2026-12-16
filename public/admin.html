@@ -1,23 +1,15 @@
 <!doctype html>
-<html lang="zh-Hans">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<title>圣诞密约 · 主持人</title>
-<link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./host.css">
-<script type="module" src="./moderator.js"></script>
-</head>
-<body>
-<main>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>圣诞密约 · 主持人</title>
+<link rel="stylesheet" href="./host.css"><script type="module" src="./moderator.js"></script>
+</head><body>
 <p id="message" role="status">正在同步…</p>
-<div id="console" hidden>
-<header><div class="strip"><b>圣诞密约　/　主持人</b><span id="title"></span><span id="clock"></span><button id="logout" class="secondary">退出本设备</button></div><div id="tabs"></div></header>
-<p id="alert"></p>
-<div id="tools" hidden><input type="search" id="search" placeholder="搜索编号或姓名"><label><input type="checkbox" id="absent"> 只看未入场</label></div>
-<div id="view"></div>
-</div>
-<dialog id="modal"><div id="body"></div><button id="back" class="secondary">返回</button></dialog>
-</main>
+<main id="console" hidden>
+<header><div><b>✳　圣诞密约</b><span id="title"></span></div><strong id="clock"></strong><div><span id="health"></span><button class="secondary" id="logout">退出本设备</button></div></header>
+<div class="shell">
+<aside><small>主持人工作台</small><select id="menu" aria-label="切换页面"></select><nav id="tabs"></nav><small>内部使用　·　2.7</small></aside>
+<article><p id="alert" role="status"></p><div class="heading"><h1 id="heading"></h1><div id="tools" hidden><input type="search" id="search" placeholder="搜索编号或姓名"><label id="absentLabel"><input type="checkbox" id="absent"> 仅未入场</label></div></div><div id="view"></div></article>
+</div></main>
+<dialog id="modal" aria-labelledby="modal-title"><div id="body"></div><button id="back" class="secondary">返回</button></dialog>
 </body></html>

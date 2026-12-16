@@ -69,3 +69,28 @@ button:disabled { opacity: .6; cursor: wait; }
 #assignments p { overflow-wrap: anywhere; }
 #assignments .secondary { display: block; margin-top: .3rem; }
 #console:not([hidden]) + #message { position: sticky; bottom: 0; background: #10211f; color: #e6bd84; padding: .75rem; }
+
+/* Phone game */
+body.play:not(:has(#panel)){background:#0a201d;font:16px/1.5 "Noto Sans CJK SC",system-ui,sans-serif}
+#game{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+#game .gamebar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:14px;font-weight:600;background:#0a201d;min-height:40px;padding:8px 0}
+#game .gamebar strong,#timer{font-variant-numeric:tabular-nums;font-size:17px;color:#f6ce90}
+#warning:empty{display:none}
+#game section{position:relative;border-radius:16px;padding:16px;margin:8px 0;overflow-wrap:anywhere}
+#game h3{font-size:19px;margin:0 0 12px}
+#game p{margin:8px 0;color:#d4e4da}
+#game button{min-height:44px;border-radius:10px}
+#game button.help{position:absolute;right:10px;top:6px;font-size:14px;margin:0;padding:6px 8px;width:auto}
+#game nav{gap:8px;background:#102b26}
+#game .clues,#game .gifts{display:flex;gap:8px;margin:12px 0}
+#game .clues>div,#game .gifts button{flex:1;background:#21483e;border-radius:12px;text-align:center;color:#ead7b4;padding:10px 4px}
+#game .clues b,.number{display:block;font-size:36px;font-weight:650;color:#ffdd9e}
+#game .gifts button{font-size:32px}
+#game .gifts span{display:block;font-size:16px}
+#game input,#login input{font-size:16px;scroll-margin:92px}
+#game input.secret{font-size:22px;text-align:center;letter-spacing:.12em}
+#game .progress{font-size:14px;color:#95d9b5}
+#game .submit{margin:0;bottom:env(safe-area-inset-bottom)}
+@media(max-width:390px){.play main:has(#game){padding:0 12px}#game section{padding:14px 12px}#game .gamebar strong{font-size:15px}#game .gamebar{font-size:13px}}
+@media(max-height:480px){#game:focus-within nav{position:static}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

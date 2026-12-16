@@ -1,34 +1,172 @@
+body.play {
+  background: #09211d;
+  color: #fff5de;
+  font-family: 'Noto Sans CJK SC', system-ui, sans-serif;
+}
+.play main {
+  max-width: 1050px;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+  box-sizing: border-box;
+  min-height: 100dvh;
+}
 .tools {
-  position: sticky;
-  top: 0;
   display: flex;
   align-items: center;
+  gap: 12px;
   justify-content: space-between;
-  background: #10211f;
-  z-index: 4;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #37534c;
+  padding-bottom: 12px;
+  font-size: 20px;
 }
-.tools button {
-  border-radius: 2rem;
-  min-width: 46px;
+.tools small {
+  display: block;
+  color: #91d9b2;
+  font-size: 14px;
+}
+#session {
+  text-align: center;
+  color: #adc7be;
+  margin: 12px 0;
+  font-size: 16px;
 }
 #clock {
-  font-size: 1.25rem;
-  color: #ffd698;
+  color: #f7cf94;
+  font-size: clamp(22px, 3.7vw, 36px);
   font-variant-numeric: tabular-nums;
 }
-.play .board .chosen {
-  outline: 3px solid #ffb450;
+#panel {
+  max-width: 740px;
+  margin: 0 auto;
+  text-align: center;
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  justify-items: center;
+  border-radius: 20px;
 }
-.play .board .hint {
-  outline: 3px solid #68e4aa;
+#panel h2,
+#panel p {
+  margin: 0;
+  line-height: 1.45;
 }
-.play dialog {
-  color: inherit;
+#panel h2 {
+  font-size: clamp(23px, 3vw, 34px);
 }
-.play .board button {
-  color: #10211f;
+#panel p {
+  color: #c5d5cd;
+  font-size: 18px;
+  max-width: 34em;
 }
-
-#panel a {
-  color: #e6bd84;
+.play button,
+#panel input {
+  min-height: 52px;
+  margin: 0;
+  font-size: 19px;
+  border-radius: 12px;
+}
+#panel > button,
+#panel input {
+  width: min(100%, 540px);
+}
+#panel input {
+  font-size: 28px;
+  text-align: center;
+  letter-spacing: 0.18em;
+}
+#panel .board,
+.gifts {
+  margin: 0;
+  display: grid;
+  width: 100%;
+  gap: 12px;
+}
+.gifts {
+  grid-template-columns: 1fr 1fr;
+}
+#panel .gifts button {
+  font-size: 60px;
+  min-height: 180px;
+  background: #20433a;
+  color: #ffe3a9;
+}
+.gifts span {
+  display: block;
+  font-size: 21px;
+}
+#panel .board {
+  max-width: min(100%, 640px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#panel .spot {
+  max-width: min(100%, 540px);
+}
+#panel .board button {
+  margin: 0;
+  height: clamp(58px, calc((100dvh - 350px) / 3), 165px);
+  font-size: clamp(32px, 6dvh, 68px);
+  font-weight: 700;
+  background: #fffaf1;
+  color: #131b1a;
+  border: 4px solid transparent;
+}
+#panel .poker button {
+  height: clamp(90px, calc((100dvh - 350px) / 2), 228px);
+}
+#panel .board .red {
+  color: #bb2b38;
+}
+#panel .board .back {
+  color: #ffe4b7;
+  background: repeating-linear-gradient(45deg, #214c41 0 7px, #245345 7px 9px);
+  box-shadow:
+    inset 0 0 0 5px #132e27,
+    inset 0 0 0 6px #719387;
+}
+#panel .board .chosen {
+  border-color: #ffbe57;
+  box-shadow: inset 0 0 0 4px #ab620e;
+}
+#panel .board .chosen:after {
+  width: 34px;
+  height: 34px;
+  font-size: 24px;
+  top: 6px;
+  right: 6px;
+}
+#panel .board .hint {
+  border-color: #44d99b;
+}
+#panel .send {
+  width: 100%;
+  font-weight: 700;
+}
+@media (max-height: 800px) {
+  #panel {
+    padding: 16px;
+    gap: 12px;
+  }
+  .tools {
+    padding-bottom: 8px;
+  }
+  #session {
+    margin: 8px 0;
+  }
+}
+@media (max-width: 620px) {
+  .tools {
+    font-size: 15px;
+  }
+  .play main {
+    padding: 10px;
+  }
+  #panel {
+    padding: 12px;
+  }
+  #panel .board {
+    gap: 8px;
+  }
 }
