@@ -1,3 +1,4 @@
+import { openPractice } from './practice-ui.js';
 import { api, exchange } from './access.js';
 import { code } from './codes.js';
 import { request } from './supabase.js';
@@ -68,8 +69,11 @@ $('help').onclick = () => {
 };
 function pairScreen() {
   kind = null;
-  if (state.ended) return show('本场已结束', '等待主持人重置');
-  if (state.waiting) return show('等待开场', '主持人结束讲解后即可配对');
+  if (state.ended || state.waiting) {
+    show(state.ended ? '本场已结束' : '等待开场', '测试小游戏无需开场或配对。');
+    if (!token) action('测试小游戏', () => openPractice('station'), true);
+    return;
+  }
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
   const field = add('input', '');
   field.placeholder = '8 位配对码';
@@ -77,6 +81,7 @@ function pairScreen() {
   field.autocomplete = 'off';
   field.maxLength = 8;
   action('确认配对', () => sync('pair', { code: field.value.trim() }));
+  if (!token) action('测试小游戏', () => openPractice('station'), true);
 }
 function menu() {
   if (!token) {

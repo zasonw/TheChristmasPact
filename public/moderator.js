@@ -1,3 +1,4 @@
+import { openPractice } from './practice-ui.js';
 import { api, exchange } from './access.js';
 import { code } from './codes.js';
 import qr from './qrcode.js';
@@ -14,6 +15,7 @@ const tabs = [
   '情报管理',
   '内部结果',
   '操作记录',
+  '挑战测试中心',
 ];
 const games = {
   split: '分裂密码',
@@ -937,6 +939,7 @@ function render() {
   const people = state.people || [],
     m = state.monitor;
   if (page === 0) overview();
+  if (page === 8) button(view, '打开挑战测试中心', () => openPractice('admin'), '');
   if (page === 1)
     table(
       ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],
@@ -1132,7 +1135,7 @@ function go(i) {
 }
 tabs.forEach((title, i) => {
   const b = button($('tabs'), title, () => go(i), '');
-  b.dataset.symbol = ['◫', '♙', '◇', '◷', '▣', '✧', '≡', '↺'][i];
+  b.dataset.symbol = ['◫', '♙', '◇', '◷', '▣', '✧', '≡', '↺', '▶'][i];
   if (!i) b.setAttribute('aria-current', 'page');
   $('menu').add(new Option(title, i));
 });

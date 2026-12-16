@@ -1,3 +1,4 @@
+import { addInstallHelp } from './install.js';
 import { api } from './access.js';
 import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
@@ -1042,6 +1043,7 @@ function render(s) {
     const home = section('我的身份');
     if (s.role) add(home, 'p', '角色 · ' + s.role);
     add(home, 'p', '资源 · ' + s.resource);
+    addInstallHelp(home);
     startingClue(home, s);
     if (s.overview) {
       const stats = add(section('全场局势'), 'dl');

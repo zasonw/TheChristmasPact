@@ -1,7 +1,22 @@
+import { practiceAction } from './practice.js';
 import { DurableObject } from 'cloudflare:workers';
 
 // Only this service binding can retrieve the key. Operators register its digest.
 export class PactBridge extends DurableObject {
+  async practice(body, role) {
+    try {
+      return await this.ctx.storage.transaction(async (tx) => {
+        const previous = await tx.get('practice');
+        const { record, data } = practiceAction(previous, body, Date.now(), role);
+        if (body.op === 'clear') await tx.delete('practice');
+        else if (record && !['status'].includes(body.op)) await tx.put('practice', record);
+        return data;
+      });
+    } catch (error) {
+      if (error instanceof Error && /[\u3400-\u9fff]/.test(error.message)) return { error: error.message };
+      return { error: '测试暂不可用，请重试' };
+    }
+  }
   async credential() {
     let key = await this.ctx.storage.get('bridge');
     if (!key) {
@@ -20,6 +35,7 @@ const paths = {
   player: ['redeem', 'play', 'leave'],
   admin: [
     'control',
+    'practice',
     'exchange',
     'session',
     'roster',
@@ -30,7 +46,7 @@ const paths = {
     'station-close',
     'logout',
   ],
-  station: ['exchange', 'status', 'pair', 'start', 'answer', 'clear', 'pick'],
+  station: ['practice', 'exchange', 'status', 'pair', 'start', 'answer', 'clear', 'pick'],
 };
 function randomKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
@@ -160,6 +176,15 @@ export default {
         });
         if (!response.ok) return reply({}, 502);
         return reply(await response.json());
+      }
+      if (op === 'practice') {
+        const status = await call(role, role === 'admin' ? 'control' : 'status', { op: 'status' });
+        if (status?.error) return reply({}, status.status || 403);
+        if (role === 'station' && (status.paused || status.idle !== true || status.n || status.round) && body.op !== 'clear')
+          return reply({ error: '此验证台暂不可测试，请返回正式画面' });
+        if (!['status', 'start', 'flip', 'submit', 'clear'].includes(body.op)) return reply({}, 400);
+        if (body.op === 'start' && (typeof body.request !== 'string' || !/^[a-f0-9-]{36}$/.test(body.request))) return reply({}, 400);
+        return reply(await env.PACT_BRIDGE.getByName('practice:' + role + ':' + get(role)).practice(body, role));
       }
       const result = await call(role, op, body);
       if (result?.error && result.status) return reply(result, result.status);

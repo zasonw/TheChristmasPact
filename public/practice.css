@@ -1,0 +1,13 @@
+.practice-dialog{width:min(42rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;background:#102925;color:#fff5de;padding:1rem;border:1px solid #536c61;border-radius:1rem}
+.practice-dialog header{display:flex;align-items:center;justify-content:space-between;gap:.75rem;position:static}
+.practice-dialog::backdrop{background:#000b}
+.practice-dialog h2,.practice-dialog h3{margin:.45rem 0}
+.practice-dialog button{min-height:48px;margin:3px;padding:.5rem .8rem}
+.practice-dialog input,.practice-dialog select{font-size:16px;max-width:100%}
+.practice-dialog label{display:flex;align-items:center;gap:.5rem;margin:.4rem 0}
+.practice-games{display:flex;flex-wrap:wrap;gap:.35rem}
+.practice-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;max-width:28rem;margin:.5rem auto}
+.practice-board.practice-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.practice-board button{font-size:clamp(1.1rem,4vw,1.85rem);background:#fff5de;color:#111}
+.practice-board button.red{color:#a20b21}
+.practice-board button[aria-pressed=true]{outline:3px solid #ddac4c;outline-offset:1px}
