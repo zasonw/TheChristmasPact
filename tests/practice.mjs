@@ -57,6 +57,18 @@ for (const kind of ['spot', 'cards']) {
   submit(r, 0, r.solution, r.flip);
   assert.equal(r.result, 'won');
 }
+for (const difficulty of ['random','clear','similar']) {
+  for(let i=0;i<100;i++) {
+    const r=makeRound({kind:'spot',difficulty},now);
+    assert.equal(new Set(r.boards[0]).size,9);
+    assert.equal(new Set(r.boards[1]).size,9);
+    assert.deepEqual(r.boards[0].flatMap((v,j)=>v!==r.boards[1][j]?[j]:[]),[r.solution]);
+  }
+}
+for (const members of [4,5]) {
+  assert.equal(makeRound({kind:'split',members},now).solution.length,members);
+  assert.equal(makeRound({kind:'split',members,extended:true},now).solution.length,2*members);
+}
 const a = practiceAction(
   null,
   { op: 'start', kind: 'cards', request: 'a' },
