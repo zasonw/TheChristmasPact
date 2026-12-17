@@ -1,7 +1,5 @@
-const symbols = Array.from(
-  '🎄🎁⭐🔔🍎⛄🦌🍪🧦🎀🌙🍋🧸🐧🍩🧤💡🏠⛺🚗🚲🌵📦🍬🕯🧩🎈🎵',
-);
-const order = symbols.slice(0, 4);
+const symbols = ["🎁","🔔","🍭","⭐","🎄","🧦","☃️","🦌","🕯️","🍪","🎀","🧤","🛷","❄️","🎅","🍬","🧣","🌟","🏠","🍫","🧸","📦","🍎","🍏"];
+const order = ['🎁', '🔔', '🍭', '⭐'];
 const timings = {
   split: [0, 15],
   order: [0, 15],
@@ -20,7 +18,7 @@ function shuffle(items) {
   return items;
 }
 export function makeRound(
-  { kind, members, timed, memory, answer, difficulty },
+  { kind, members, timed, memory, answer, difficulty, extended },
   now,
 ) {
   if (!Object.hasOwn(timings, kind)) throw new Error('请选择小游戏');
@@ -51,7 +49,7 @@ export function makeRound(
     boards: [],
   };
   if (kind === 'split') {
-    const length = count <= 3 ? count * 2 : count;
+    const length = count <= 3 || extended ? count * 2 : count;
     round.solution = Array.from({ length }, () => random(10)).join('');
     round.boards = Array.from({ length: count }, (_, n) =>
       Array.from(round.solution).flatMap((digit, i) =>
@@ -67,26 +65,26 @@ export function makeRound(
     );
     round.solution = [...round.boards].sort((a, b) => a - b);
   } else if (kind === 'common') {
-    const [shared, ...decoys] = shuffle(symbols);
+    const [shared, ...decoys] = shuffle(symbols.slice(0, 21));
     round.solution = shared;
     round.boards = Array.from({ length: count }, (_, n) =>
       shuffle([shared, ...decoys.slice(n * 4, n * 4 + 4)]),
     );
   } else if (kind === 'spot') {
-    const before = shuffle(symbols).slice(0, 9);
     const position = random(9);
-    const after = [...before];
-    const similar =
-      difficulty === 'similar' || (difficulty !== 'clear' && random(2) === 0);
+    const similar = difficulty === 'similar' || (difficulty !== 'clear' && random(2) === 0);
+    let before, replacement;
     if (similar) {
-      const [a, b] = [
-        ['⭐', '🌟'],
-        ['🎁', '📦'],
-        ['🍎', '🍏'],
-      ][random(3)];
-      before[position] = a;
-      after[position] = b;
-    } else after[position] = symbols.find((s) => !before.includes(s));
+      const [a, b] = [["⭐","🌟"],["🎁","📦"],["🍎","🍏"]][random(3)];
+      before = shuffle(symbols.filter((s) => s !== a && s !== b)).slice(0, 8);
+      before.splice(position, 0, a);
+      replacement = b;
+    } else {
+      before = shuffle(symbols).slice(0, 9);
+      replacement = shuffle(symbols.filter((s) => !before.includes(s)))[0];
+    }
+    const after = [...before];
+    after[position] = replacement;
     round.boards = [before, after];
     round.solution = position;
   } else {
