@@ -106,3 +106,6 @@ body.play:not(:has(#panel)){background:#0a201d;font:16px/1.5 "Noto Sans CJK SC",
 .intel-card small { color: #e6bd84; }
 
 .board.poker-eight { grid-template-columns: repeat(4,minmax(0,1fr)); }
+
+.board.common-board { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.board.common-board button { font-size: clamp(1.25rem,5vw,2rem); min-height: 52px; }
