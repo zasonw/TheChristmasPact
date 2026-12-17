@@ -28,7 +28,7 @@ const games = {
     10,
   ],
 };
-export function openPractice(role) {
+export function openPractice(role, config = {}) {
   if (document.querySelector('.practice-dialog')) return;
   const dialog = document.createElement('dialog');
   dialog.className = 'practice-dialog';
@@ -83,12 +83,13 @@ export function openPractice(role) {
     };
     const solo = games[kind][2] > 0;
     const members = solo ? null : input('模拟成员', 2, 2, 5);
-    const memory = solo ? input('记忆秒数', games[kind][2], 1, 600) : null;
-    const answer = input('作答秒数', games[kind][3], 1, 600);
+    const memory = solo ? input('记忆秒数', config.timers?.[kind+'Watch'] ?? games[kind][2], 1, 600) : null;
+    const answer = input('作答秒数', config.timers?.[solo?kind+'Answer':kind] ?? games[kind][3], 1, 600);
     let difficulty, extended;
     if (kind === 'split') {
       extended = add(add(content, 'label', '扩充分裂密码（4–5人每人两位）'), 'input', '');
       extended.type = 'checkbox';
+      extended.checked = config.extended === true;
     }
     if (kind === 'spot') {
       difficulty = add(add(content, 'label', '难度'), 'select', '');
@@ -204,7 +205,7 @@ export function openPractice(role) {
       if (round.target) add(content, 'p', '请找出 ' + round.target);
       const grid = add(content, 'div', '');
       grid.className =
-        'practice-board ' + (kind === 'cards' ? 'practice-cards' : '');
+        'practice-board ' + (kind === 'cards' ? 'practice-cards' : kind === 'common' ? 'practice-common' : '');
       const sequence = [];
       let send;
       const values =
