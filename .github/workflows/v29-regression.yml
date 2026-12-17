@@ -2,13 +2,11 @@ name: V2.9 isolated regression
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: ['fix/v29-practice-scored-parity']
 permissions:
   contents: read
 jobs:
   game-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -16,15 +14,16 @@ jobs:
         with:
           node-version: '22'
       - name: Install test dependencies
-        run: |
-          npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3 playwright@1.58.2
-          npx playwright install --with-deps chromium
-          echo "CHROMIUM=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
+        run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3 playwright@1.58.2
       - name: Check six independent practice games
         run: node tests/practice.mjs
       - name: Check database and scored gameplay
         run: |
           for t in access codes directory play reuse v27; do node tests/$t.mjs || exit 1; done
+      - name: Install test browser
+        run: |
+          npx playwright install --with-deps chromium
+          echo "CHROMIUM=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
       - name: Check browser flows and responsive screens
         run: |
           node tests/practice-browser.mjs
