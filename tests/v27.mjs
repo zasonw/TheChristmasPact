@@ -447,6 +447,17 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
     keys[n] = await sql('update pact_admin.identities set credential=gen_random_uuid() where sid=$1 and n=$2 returning credential v', id,n);
   ok(await play(1, 'invite', {n:2}));
   ok(await play(2, 'accept', {id:(await play(2)).requests[0].id}));
+  // Check the production generator for every supported alliance size.
+  for (const count of [2,3,4,5]) {
+    for (let repeat=0;repeat<20;repeat++) {
+      const prepared=await sql("select to_jsonb(pact_admin.prepare(jsonb_populate_record(null::pact_admin.rounds,$1::jsonb))) v",
+        JSON.stringify({kind:'common',members:Array.from({length:count},(_,i)=>i+1),sid:id}));
+      const boards=Object.values(prepared.puzzle);
+      assert.equal(boards.length,count);
+      assert.ok(boards.every(b=>b.length===5&&new Set(b).size===5));
+      assert.deepEqual(boards[0].filter(v=>boards.every(b=>b.includes(v))),[prepared.solution]);
+    }
+  }
   for (const correct of [false,true]) {
     await draw();
     const round = await begin('common');
