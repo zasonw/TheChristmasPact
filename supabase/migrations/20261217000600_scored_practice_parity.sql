@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION pact_admin.prepare(r pact_admin.rounds)
  LANGUAGE plpgsql
  SET search_path TO 'pg_catalog', 'pact_admin'
 AS $function$
-declare cards text[]; digits text; marks int[]; scene int[]; i int; symbols text[]; shared text; before_board text[]; after_board text[]; source_symbol text; replacement text; pos int;
+declare cards text[]; digits text; marks int[]; scene int[]; i int; symbols text[]; shared text; before_board text[]; after_board text[]; source_symbol text; replacement text; spot_pos int;
 begin
  if r.kind='common' then
    select array_agg(mark order by random()) into symbols
@@ -29,20 +29,20 @@ begin
      return r;
    elsif r.kind='spot' then
      symbols:=array['🎁','🔔','🍭','⭐','🎄','🧦','☃️','🦌','🕯️','🍪','🎀','🧤','🛷','❄️','🎅','🍬','🧣','🌟','🏠','🍫','🧸','📦','🍎','🍏'];
-     pos:=1+floor(random()*9)::int;
+     spot_pos:=1+floor(random()*9)::int;
      if random()<0.5 then
        select a,b into source_symbol,replacement from (values ('⭐','🌟'),('🎁','📦'),('🍎','🍏')) pairs(a,b) order by random() limit 1;
        select array_agg(v order by random()) into before_board from
          (select v from unnest(symbols) v where v not in(source_symbol,replacement) order by random() limit 8) chosen;
-       before_board:=before_board[1:pos-1]||array[source_symbol]||before_board[pos:8];
+       before_board:=before_board[1:spot_pos-1]||array[source_symbol]||before_board[spot_pos:8];
      else
        select array_agg(v order by random()) into before_board from
          (select v from unnest(symbols) v order by random() limit 9) chosen;
        select v into replacement from unnest(symbols) v where not(v=any(before_board)) order by random() limit 1;
      end if;
      after_board:=before_board;
-     after_board[pos]:=replacement;
-     r.solution:=jsonb_build_array(pos);
+     after_board[spot_pos]:=replacement;
+     r.solution:=jsonb_build_array(spot_pos);
      r.puzzle:=jsonb_build_array(before_board,after_board);
      return r;
    elsif r.kind='relay' then
