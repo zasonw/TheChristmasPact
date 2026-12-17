@@ -30,7 +30,7 @@ export async function capture(status, play, desk) {
       state: 'playing',
       kind: 'spot',
       watch: false,
-      board: [0, 1, 1, 0, 0, 1, 0, 1, 0],
+      board: ['🎄','🎁','⭐','🔔','🍬','🦌','🧸','🧦','🎀'],
       until: end,
     };
     Object.assign(tablet, {
