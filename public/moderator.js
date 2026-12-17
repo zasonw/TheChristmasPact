@@ -22,7 +22,7 @@ const games = {
   relay: '礼物接力',
   order: '默契排列',
   common: '共同图案',
-  spot: '图片找不同',
+  spot: 'Emoji找不同',
   cards: '扑克牌记忆',
 };
 const states = {
