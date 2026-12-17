@@ -11,3 +11,5 @@
 .practice-board button{font-size:clamp(1.1rem,4vw,1.85rem);background:#fff5de;color:#111}
 .practice-board button.red{color:#a20b21}
 .practice-board button[aria-pressed=true]{outline:3px solid #ddac4c;outline-offset:1px}
+
+.practice-board.practice-common { grid-template-columns: repeat(5,minmax(0,1fr)); }
