@@ -85,7 +85,11 @@ export function openPractice(role) {
     const members = solo ? null : input('模拟成员', 2, 2, 5);
     const memory = solo ? input('记忆秒数', games[kind][2], 1, 600) : null;
     const answer = input('作答秒数', games[kind][3], 1, 600);
-    let difficulty;
+    let difficulty, extended;
+    if (kind === 'split') {
+      extended = add(add(content, 'label', '扩充分裂密码（4–5人每人两位）'), 'input', '');
+      extended.type = 'checkbox';
+    }
     if (kind === 'spot') {
       difficulty = add(add(content, 'label', '难度'), 'select', '');
       for (const [value, label] of [
@@ -117,6 +121,7 @@ export function openPractice(role) {
           memory: memory?.valueAsNumber,
           answer: answer.valueAsNumber,
           difficulty: difficulty?.value,
+          extended: extended?.checked === true,
         });
       });
     }
