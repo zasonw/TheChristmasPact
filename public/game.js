@@ -588,11 +588,22 @@ function challenge(r, n) {
     else if (r.kind === 'common') {
       add(task, 'p', '和队友找出每张题板上都出现的图案。');
       const options = add(task, 'div');
-      options.className = 'board symbols';
+      options.className = 'board common-board';
+      const choices = [];
+      const confirm = button(task, '确认提交', () => sync('answer', { id: r.id, answer: answer[0] }));
+      confirm.className = 'submit';
+      const update = () => {
+        confirm.disabled = !r.board.includes(answer[0]);
+        choices.forEach(([cell,symbol]) => {
+          cell.classList.toggle('chosen',answer[0]===symbol);
+          cell.setAttribute('aria-pressed',String(answer[0]===symbol));
+        });
+      };
       for (const symbol of r.board) {
-        const choose = button(options, symbol, () => sync('answer', { id: r.id, answer: symbol }));
-        choose.disabled = r.submitted;
+        const choose = button(options, symbol, () => { answer=[symbol]; update(); });
+        choices.push([choose,symbol]);
       }
+      update();
     } else if (r.kind === 'relay') {
       add(task, 'p', '你的礼物号码');
       add(task, 'strong', r.number).className = 'number';
