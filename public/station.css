@@ -170,3 +170,6 @@ body.play {
     gap: 8px;
   }
 }
+
+#panel .board.poker { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#panel .poker button { font-size: clamp(24px,5vw,56px); }

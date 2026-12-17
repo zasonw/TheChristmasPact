@@ -179,7 +179,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       throw Error('private reward leaked');
     console.log('3 phones PASS');
     await page.getByText(/新获得/).click();
-    await page.getByText(/图片找不同/).click();
+    await page.getByText(/Emoji找不同/).click();
     await page.getByText('试玩示范').first().click();
     await page.getByText('先记住这张图').waitFor();
     await page.reload();
@@ -213,7 +213,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     if (await page.getByText(/仅你可见/).count())
       throw Error('truth shown on failure');
     await click(page, '返回情报');
-    await page.getByText(/图片找不同 · 20/).click();
+    await page.getByText(/Emoji找不同 · 20/).click();
     await click(page, '跳过示范，确认费用');
     await click(page, '开始验证（−1分）');
     await page.getByText('先记住这张图').waitFor();
@@ -269,7 +269,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     await desk.locator('.board button').nth(1).click();
     await desk.getByRole('button', { name: /确认提交/ }).click();
     await click(desk, '换个游戏');
-    await click(desk, '图片找不同');
+    await click(desk, 'Emoji找不同');
     await click(desk, '试玩示范 · 免费');
     await click(desk, '查看第二幅图');
     await desk.locator('.hint').click();

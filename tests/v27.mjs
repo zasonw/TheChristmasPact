@@ -222,23 +222,23 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   const c = await start(1, 3);
   assert.equal((await desk(1)).rules.watch, 12);
   await sql('update pact_admin.rounds set began=now() where id=$1', c);
-  assert.equal(new Set((await desk(1)).round.board).size, 6);
+  assert.equal(new Set((await desk(1)).round.board).size, 8);
   await sql(
     "update pact_admin.rounds set began=now()-interval '13 seconds' where id=$1",
     c,
   );
   assert.ok(!(await desk(1)).round.board && (await desk(1)).round.target);
   // Exercise every hidden-card target and mistaken suit with controlled fixtures.
-  const six = ['A♠', 'A♥', 'A♦', 'A♣', '2♠', '2♣'];
-  for (let pos = 1; pos <= 6; pos++) {
+  const eight = ['A♠', 'A♥', 'A♦', 'A♣', '2♠', '2♣', 'Q♥', '10♦'];
+  for (let pos = 1; pos <= 8; pos++) {
     await sql(
       "update pact_admin.rounds set puzzle=$1,solution=$2,answers='{}',state='playing',ended=null where id=$3",
-      JSON.stringify(six),
+      JSON.stringify(eight),
       JSON.stringify([pos]),
       c,
     );
     const view = await desk(1);
-    assert.equal(view.round.target, six[pos - 1]);
+    assert.equal(view.round.target, eight[pos - 1]);
     assert.ok(!view.round.board);
     const result = await desk(1, 'answer', { pair: view.pair, answer: [pos] });
     assert.equal(result.round.state, 'won');
@@ -344,41 +344,23 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
     'select to_jsonb(pact_admin.prepare(r)) v from pact_admin.rounds r where id=$1',
     c,
   );
-  assert.equal(spot.puzzle.length, 6);
+  assert.equal(spot.puzzle.length, 8);
   await sql("update pact_admin.rounds set kind='spot' where id=$1", c);
-  const puzzle = await sql(
-    'select to_jsonb(pact_admin.prepare(r)) v from pact_admin.rounds r where id=$1',
-    c,
-  );
-  assert.equal(puzzle.puzzle[0].length, 9);
-  assert.equal(
-    puzzle.puzzle[0].filter((v, i) => puzzle.puzzle[1][i] !== v).length,
-    3,
-  );
-  // Exhaust all 9 choose 3 solutions in the disposable fixture, in reverse order.
-  let sets = 0;
-  for (let i = 1; i <= 7; i++)
-    for (let j = i + 1; j <= 8; j++)
-      for (let k = j + 1; k <= 9; k++) {
-        await sql(
-          "update pact_admin.rounds set solution=$1,answers='{}',state='playing',ended=null,deadline=now()+interval '1 minute',began=now()-interval '18 seconds' where id=$2",
-          JSON.stringify([i, j, k]),
-          c,
-        );
-        ok(
-          await sql(
-            "select pact_admin.directory_play($1,'answer',$2) v",
-            keys[3],
-            JSON.stringify({ id: c, answer: [k, j, i] }),
-          ),
-        );
-        assert.equal(
-          await sql('select state v from pact_admin.rounds where id=$1', c),
-          'won',
-        );
-        sets++;
-      }
-  assert.equal(sets, 84);
+  for (let trial=0;trial<100;trial++) {
+    const puzzle = await sql('select to_jsonb(pact_admin.prepare(r)) v from pact_admin.rounds r where id=$1',c);
+    assert.equal(puzzle.puzzle[0].length,9);
+    assert.equal(puzzle.puzzle[1].length,9);
+    assert.equal(new Set(puzzle.puzzle[0]).size,9);
+    assert.equal(new Set(puzzle.puzzle[1]).size,9);
+    assert.deepEqual(puzzle.puzzle[0].flatMap((v,i)=>v!==puzzle.puzzle[1][i]?[i+1]:[]),puzzle.solution);
+  }
+  for (let i=1;i<=9;i++) {
+    for (const correct of [true,false]) {
+      await sql("update pact_admin.rounds set solution=$1,answers='{}',state='playing',ended=null,deadline=now()+interval '1 minute',began=now()-interval '18 seconds' where id=$2",JSON.stringify([i]),c);
+      ok(await sql("select pact_admin.directory_play($1,'answer',$2) v",keys[3],JSON.stringify({id:c,answer:[correct?i:i%9+1]})));
+      assert.equal(await sql('select state v from pact_admin.rounds where id=$1',c),correct?'won':'lost');
+    }
+  }
   // Exercise the formal rules with a frozen roster and the existing relay fixture.
   await sql(
     'update pact_admin.sessions set pact29_roster=array(select generate_series(1,20)) where id=$1',
@@ -465,6 +447,17 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
     keys[n] = await sql('update pact_admin.identities set credential=gen_random_uuid() where sid=$1 and n=$2 returning credential v', id,n);
   ok(await play(1, 'invite', {n:2}));
   ok(await play(2, 'accept', {id:(await play(2)).requests[0].id}));
+  // Check the production generator for every supported alliance size.
+  for (const count of [2,3,4,5]) {
+    for (let repeat=0;repeat<20;repeat++) {
+      const prepared=await sql("select to_jsonb(pact_admin.prepare(jsonb_populate_record(null::pact_admin.rounds,$1::jsonb))) v",
+        JSON.stringify({kind:'common',members:Array.from({length:count},(_,i)=>i+1),sid:id}));
+      const boards=Object.values(prepared.puzzle);
+      assert.equal(boards.length,count);
+      assert.ok(boards.every(b=>b.length===5&&new Set(b).size===5));
+      assert.deepEqual(boards[0].filter(v=>boards.every(b=>b.includes(v))),[prepared.solution]);
+    }
+  }
   for (const correct of [false,true]) {
     await draw();
     const round = await begin('common');

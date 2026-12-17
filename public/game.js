@@ -11,7 +11,7 @@ const names = {
   relay: '礼物接力',
   order: '默契排列',
   common: '共同图案',
-  spot: '图片找不同',
+  spot: 'Emoji找不同',
   cards: '扑克牌记忆',
 };
 const states = {
@@ -281,8 +281,8 @@ const rules = {
   relay: '先互报礼物号码，再按从小到大的顺序各送出一次。',
   common: '互相描述各自的五个图案，每个人都提交全队唯一共有的图案。',
   order: '口头商量图案顺序。每个人都按约定顺序点击四张卡，再各自提交。',
-  spot: '先看图，再点出三处变化。点已标记的位置可取消。',
-  cards: '记住六张牌的位置。翻面后选出最强的五张。',
+  spot: '记住九个Emoji，画面切换后选中唯一变化的位置并确认。',
+  cards: '记住八张牌的位置，翻面后选中指定扑克牌的位置并确认。',
 };
 const tabs = { home: '主页', team: '联盟', intel: '情报' };
 const requests = {
@@ -421,19 +421,22 @@ function instructions(k) {
 function board(root, r, review = false) {
   const cards = r.kind === 'cards',
     order = r.kind === 'order';
-  const size = order ? 4 : cards ? 5 : 3;
+  const modernSpot = r.kind === 'spot' && typeof r.board?.[0] === 'string';
+  const modernCards = cards && (r.target || r.board?.length === 8);
+  const size = order ? 4 : modernSpot || modernCards ? 1 : cards ? 5 : 3;
   const count = add(root, 'p');
   const slots = order ? add(root, 'div') : null;
   const grid = add(root, 'div');
-  grid.className = 'board' + (order ? ' symbols' : '');
+  grid.className = 'board' + (order ? ' symbols' : cards && modernCards ? ' poker-eight' : '');
   const cells = order
     ? r.board
     : cards
-      ? r.board || [1, 2, 3, 4, 5, 6]
-      : r.board.map((v, i) => icons[i][v]);
+      ? r.board || Array.from({length: modernCards ? 8 : 6}, (_,i)=>i+1)
+      : r.board.map((v, i) => typeof v === 'string' ? v : icons[i][v]);
   let submit;
   function toggle(n) {
     if (answer.includes(n)) answer = answer.filter((x) => x !== n);
+    else if (size === 1) answer = [n];
     else if (answer.length < size) answer.push(n);
     update();
   }
@@ -464,7 +467,7 @@ function board(root, r, review = false) {
     const n = order ? v : i + 1;
     const b = button(grid, order ? labels[v] : String(v), () => toggle(n));
     b.disabled = review || r.watch;
-    if (review && r.solution.includes(n) !== cards) b.classList.add('correct');
+    if (review && (modernCards ? r.solution.includes(n) : r.solution.includes(n) !== cards)) b.classList.add('correct');
   });
   if (!review && !r.watch) {
     submit = button(root, '确认提交', () =>
@@ -585,11 +588,22 @@ function challenge(r, n) {
     else if (r.kind === 'common') {
       add(task, 'p', '和队友找出每张题板上都出现的图案。');
       const options = add(task, 'div');
-      options.className = 'board symbols';
+      options.className = 'board common-board';
+      const choices = [];
+      const confirm = button(task, '确认提交', () => sync('answer', { id: r.id, answer: answer[0] }));
+      confirm.className = 'submit';
+      const update = () => {
+        confirm.disabled = !r.board.includes(answer[0]);
+        choices.forEach(([cell,symbol]) => {
+          cell.classList.toggle('chosen',answer[0]===symbol);
+          cell.setAttribute('aria-pressed',String(answer[0]===symbol));
+        });
+      };
       for (const symbol of r.board) {
-        const choose = button(options, symbol, () => sync('answer', { id: r.id, answer: symbol }));
-        choose.disabled = r.submitted;
+        const choose = button(options, symbol, () => { answer=[symbol]; update(); });
+        choices.push([choose,symbol]);
       }
+      update();
     } else if (r.kind === 'relay') {
       add(task, 'p', '你的礼物号码');
       add(task, 'strong', r.number).className = 'number';
@@ -603,12 +617,12 @@ function challenge(r, n) {
         r.kind === 'spot'
           ? r.watch
             ? '先记住这张图'
-            : '找出 3 处不同'
+            : typeof r.board?.[0] === 'string' ? '找出唯一变化的位置' : '找出 3 处不同'
           : r.kind === 'order'
             ? r.demo
               ? '铃铛 → 糖果杖 → 星星 → 礼物'
               : '按约定顺序点选，点已放入的卡可撤回'
-            : '强 → 弱：同花顺、四条、葫芦、同花、顺子、三条、两对、一对、高牌。',
+            : r.watch ? '请记住牌面及位置' : r.target ? '请找出 ' + r.target + ' 原来的位置' : '请按旧版规则作答',
       );
       board(task, r);
     }
@@ -624,8 +638,8 @@ function challenge(r, n) {
         split: '密码不符',
         order: '顺序不一致',
         common: '并非全员答对共同图案',
-        spot: '没有找对全部三处变化',
-        cards: '未选出最强五张牌',
+        spot: '没有找对变化的位置',
+        cards: '没有找对指定扑克牌的位置',
       }[r.kind],
       expired: solo
         ? '时间到，验证失败'
@@ -653,14 +667,15 @@ function challenge(r, n) {
             'p',
             code(id) + ' ' + list.map((i) => labels[i]).join(' → '),
           );
+      else if (r.kind === 'common') add(box, 'p', '共同图案：' + r.solution);
       else if (r.board) {
         board(box, r, true);
         add(
           box,
           'p',
           r.kind === 'cards'
-            ? '绿色标出最佳五张，三张 A 加一对 K 组成葫芦。'
-            : '绿色圈出三处变化。',
+            ? '绿色标出正确位置。'
+            : '绿色标出变化的位置。',
         );
       } else if (r.solution) {
         add(box, 'p', '完整密码 ' + r.solution);

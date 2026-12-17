@@ -22,7 +22,7 @@ const games = {
   relay: '礼物接力',
   order: '默契排列',
   common: '共同图案',
-  spot: '图片找不同',
+  spot: 'Emoji找不同',
   cards: '扑克牌记忆',
 };
 const states = {
@@ -942,7 +942,7 @@ function render() {
   const people = state.people || [],
     m = state.monitor;
   if (page === 0) overview();
-  if (page === 8) button(view, '打开挑战测试中心', () => openPractice('admin'), '');
+  if (page === 8) button(view, '打开挑战测试中心', () => openPractice('admin', {timers:state.timers, extended:state.extended}), '');
   if (page === 1)
     table(
       ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],

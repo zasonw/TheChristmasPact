@@ -9,13 +9,13 @@ if (location.hash) sessionStorage.removeItem('verificationStation');
 const token = sessionStorage.getItem('verificationStation');
 const games = {
   spot: {
-    name: '图片找不同',
+    name: 'Emoji找不同',
     guide:
-      '第一幅图消失后，在第二幅图点出三个变化的位置。再点一下可撤销，选满三个后确认提交。',
+      '记住九个Emoji；画面切换后选中唯一变化的位置，再确认提交。',
   },
   cards: {
     name: '扑克牌记忆',
-    guide: '记住六张牌的点数、花色和位置。翻面后，点选指定牌原来的位置并确认。',
+    guide: '记住八张牌的点数、花色和位置。翻面后，点选指定牌原来的位置并确认。',
   },
 };
 const symbols = [
@@ -196,10 +196,11 @@ function board(values, count, onSubmit, hints = []) {
 }
 function demo() {
   const spot = kind === 'spot';
-  const sample = spot ? ['🎄', '🎁', '⭐'] : ['8♥', 'A♠', 'Q♦'];
+  const sample = spot ? ['🎄','🎁','⭐','🔔','🍬','🦌','🧸','🧦','🎀'] : ['8♥','A♠','Q♦','2♣','7♥','K♠','4♦','9♣'];
+  const changed = sample.map((v,i)=>i===1?'📦':v);
   show(
     '示范 · 不限时',
-    spot ? '记住三个图案，留意中间的礼物。' : '记住黑桃 A 在哪一格。',
+    spot ? '记住九个图案，留意第二格的礼物。' : '记住黑桃 A 在哪一格。',
   );
   board(sample, 0);
   action(spot ? '查看第二幅图' : '翻面练习', () => {
@@ -208,14 +209,14 @@ function demo() {
       '点选绿框内的位置，再确认提交。',
     );
     board(
-      spot ? ['🎄', '🔔', '⭐'] : ['1', '2', '3'],
+      spot ? changed : Array.from({length:8},(_,i)=>String(i+1)),
       1,
       ([n]) => {
         show(
           n === 2 ? '示范完成' : '再看一次答案',
-          spot ? '中间的礼物变成了铃铛。' : '黑桃 A 在第 2 格。',
+          spot ? '第二格的礼物变成了包裹。' : '黑桃 A 在第 2 格。',
         );
-        board(spot ? ['🎄', '🔔', '⭐'] : sample, 0, null, [2]);
+        board(spot ? changed : sample, 0, null, [2]);
         action('再玩一次', demo, true);
         action('准备正式验证', confirmCharge);
         if (token) action('换个游戏', menu, true);
@@ -269,15 +270,15 @@ function render() {
     r.watch
       ? '请记住画面'
       : spot
-        ? '找出三处变化'
+        ? (typeof r.board?.[0] === 'string' ? '找出唯一变化的位置' : '找出三处变化')
         : r.target
           ? targetText(r.target)
           : '请按原规则选择五张牌',
   );
   const values = spot
-    ? r.board.map((v, i) => Array.from(symbols[i])[v])
-    : r.board || ['1', '2', '3', '4', '5', '6'];
-  board(values, r.watch ? 0 : spot ? 3 : r.target ? 1 : 5, (answer) => {
+    ? r.board.map((v, i) => typeof v === 'string' ? v : Array.from(symbols[i])[v])
+    : r.board || Array.from({length:r.target?8:6},(_,i)=>String(i+1));
+  board(values, r.watch ? 0 : spot ? (typeof r.board?.[0] === 'string' ? 1 : 3) : r.target ? 1 : 5, (answer) => {
     if (locked || queuedAnswer) return;
     queuedAnswer = { answer, pair: state.pair };
     panel.inert = true;
