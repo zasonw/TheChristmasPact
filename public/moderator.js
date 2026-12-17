@@ -21,6 +21,7 @@ const games = {
   split: '分裂密码',
   relay: '礼物接力',
   order: '默契排列',
+  common: '共同图案',
   spot: '图片找不同',
   cards: '扑克牌记忆',
 };
@@ -428,6 +429,7 @@ function input(root, title, value, min = 1, max = 600) {
 const presets = {
   split: 15,
   order: 15,
+  common: 15,
   relay: 25,
   spotWatch: 15,
   spotAnswer: 10,
@@ -446,6 +448,7 @@ function timers() {
   const inputs = {},
     sums = [];
   for (const [k, v] of Object.entries(games)) {
+    if (k === 'common' && !Object.hasOwn(old, k)) continue;
     const row = t.createTBody().insertRow();
     el(row, 'td', v);
     const solo = ['spot', 'cards'].includes(k);
@@ -521,7 +524,7 @@ function settings() {
     ],
     state.extended,
   );
-  const toggles = Object.entries(games).map(([k, v]) => {
+  const toggles = Object.entries(games).filter(([k]) => k !== 'common' || Object.hasOwn(state.timers, k)).map(([k, v]) => {
     const x = el(el(body, 'label', v + '　'), 'input');
     x.type = 'checkbox';
     x.checked = rules.games.includes(k);

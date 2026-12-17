@@ -112,7 +112,7 @@ export async function capture(status, play, desk) {
             await shot('admin-' + width + '-' + i);
             if (width === 1366 && i === 3) {
               await p.locator('#view button').first().press('Enter');
-              assert.equal(await p.locator('dialog input').count(), 7);
+              assert.equal(await p.locator('dialog input').count(), 8);
               await shot('timers');
               await p.keyboard.press('Escape');
               assert.ok(!(await p.locator('dialog').isVisible()));

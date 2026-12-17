@@ -1,4 +1,4 @@
-import { addInstallHelp } from './install.js';
+import { installGuide } from './install.js';
 import { api } from './access.js';
 import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
@@ -10,6 +10,7 @@ const names = {
   split: '分裂密码',
   relay: '礼物接力',
   order: '默契排列',
+  common: '共同图案',
   spot: '图片找不同',
   cards: '扑克牌记忆',
 };
@@ -278,6 +279,7 @@ const labels = ['', '🎁 礼物', '🔔 铃铛', '🍭 糖果杖', '⭐ 星星'
 const rules = {
   split: '报出你的位置和数字。每位成员都要输入完整密码并确认一次。',
   relay: '先互报礼物号码，再按从小到大的顺序各送出一次。',
+  common: '互相描述各自的五个图案，每个人都提交全队唯一共有的图案。',
   order: '口头商量图案顺序。每个人都按约定顺序点击四张卡，再各自提交。',
   spot: '先看图，再点出三处变化。点已标记的位置可取消。',
   cards: '记住六张牌的位置。翻面后选出最强的五张。',
@@ -580,7 +582,15 @@ function challenge(r, n) {
     if (r.countdown) add(task, 'p', rules[r.kind]);
     else if (r.submitted) add(task, 'p', '已提交，等待队友');
     else if (r.kind === 'split') password(task, r);
-    else if (r.kind === 'relay') {
+    else if (r.kind === 'common') {
+      add(task, 'p', '和队友找出每张题板上都出现的图案。');
+      const options = add(task, 'div');
+      options.className = 'board symbols';
+      for (const symbol of r.board) {
+        const choose = button(options, symbol, () => sync('answer', { id: r.id, answer: symbol }));
+        choose.disabled = r.submitted;
+      }
+    } else if (r.kind === 'relay') {
       add(task, 'p', '你的礼物号码');
       add(task, 'strong', r.number).className = 'number';
       button(task, '送出礼物', () =>
@@ -613,6 +623,7 @@ function challenge(r, n) {
       lost: {
         split: '密码不符',
         order: '顺序不一致',
+        common: '并非全员答对共同图案',
         spot: '没有找对全部三处变化',
         cards: '未选出最强五张牌',
       }[r.kind],
@@ -744,7 +755,7 @@ function teamPage(s) {
       add(games, 'p', '打开任意礼盒。第一位成员的选择将为全队锁定本轮挑战。');
       const gifts = add(games, 'div');
       gifts.className = 'gifts';
-      for (const label of ['雪花', '松枝', '冬星'].slice(0, s.giftCount)) {
+      for (const label of ['雪花', '松枝', '冬星', '铃铛'].slice(0, s.giftCount)) {
         const b = button(
           gifts,
           '🎁',
@@ -856,25 +867,35 @@ function intelPage(s) {
     navigate('intel');
   }
   if (selected && s.managed) showDetail();
+  const filter = add(add(box, 'label', '筛选秘密情报'), 'select');
+  const filterKey = storeKey('intel-filter');
+  for (const [value, title] of Object.entries({
+    all: '全部', pending: '未验证', verified: '已验证', failed: '验证失败',
+  })) add(filter, 'option', title).value = value;
+  filter.value = sessionStorage.getItem(filterKey) || 'all';
+  const archive = add(box, 'div');
+  const refreshFilter = () => {
+    sessionStorage.setItem(filterKey, filter.value);
+    for (const card of archive.children) {
+      card.hidden = filter.value !== 'all' && card.dataset.status !== filter.value;
+    }
+  };
+  filter.onchange = refreshFilter;
   for (const [id, clue] of list) {
     if (id === (s.initial ?? s.n)) continue;
     const attempts = (s.debits || []).filter(d => d[0] === id);
     const win = attempts.find(d => d[3] === 'won');
+    const failed = attempts.some(d => ['lost', 'expired', 'cancelled'].includes(d[3]));
     const status = win ? (win[4] ? '已验证为真' : '已验证为假')
-      : attempts.some(d => ['lost', 'expired', 'cancelled'].includes(d[3]))
-        ? '验证失败 · 真假未知'
-        : '未经验证';
-    button(
-      box,
-      (s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id) +
-        ' ' +
-        clue +
-        ' · ' +
-        status + (unread(id) ? ' · 新获得（未读）' : ''),
-      () => select(id),
-      true,
-    );
+      : failed ? '验证失败 · 真假未知' : '未经验证';
+    const card = add(archive, 'article');
+    card.dataset.status = win ? 'verified' : failed ? 'failed' : 'pending';
+    const open = button(card, label(id), () => select(id), true);
+    open.classList.add('intel-card');
+    add(open, 'span', clue);
+    add(open, 'small', status + (unread(id) ? ' · 新获得（未读）' : ''));
   }
+  refreshFilter();
   if (s.active && !s.managed) {
     const input = field(box, '输入情报编号');
     button(box, '打开编号', () => select(Number(input.value)));
@@ -1040,10 +1061,9 @@ function render(s) {
   else if (page === 'team') teamPage(s);
   else if (page === 'intel') intelPage(s);
   else {
-    const home = section('我的身份');
+    const home = section(code(s.n) + ' · 我的身份');
     if (s.role) add(home, 'p', '角色 · ' + s.role);
     add(home, 'p', '资源 · ' + s.resource);
-    addInstallHelp(home);
     startingClue(home, s);
     if (s.overview) {
       const stats = add(section('全场局势'), 'dl');
@@ -1074,6 +1094,9 @@ function render(s) {
     }
     const secretCount = s.intel.filter(([id]) => id !== (s.initial ?? s.n)).length;
     add(home, 'p', `我的秘密情报 ${secretCount} 条 · ${balance(s)}`);
+    const used = s.debits?.length || 0;
+    add(home, 'p', `个人验证已用 ${used} 次 · 剩余 ${Math.max(0, s.rules.checks - used)} 次`);
+    installGuide(home);
     if (s.intel.some(([id]) => id !== (s.initial ?? s.n) && unread(id)))
       button(home, '查看新获得的情报', () => navigate('intel'));
     for (const [k, result] of s.history || [])

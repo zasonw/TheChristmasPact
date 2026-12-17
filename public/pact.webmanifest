@@ -1,15 +1,14 @@
 {
   "id": "/",
-  "name": "圣诞密约",
+  "name": "THE CHRISTMAS PACT / 圣诞密约",
   "short_name": "圣诞密约",
-  "lang": "zh-Hans",
+  "start_url": "/index.html",
   "scope": "/",
-  "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b211e",
-  "theme_color": "#0b211e",
+  "theme_color": "#10211f",
+  "background_color": "#10211f",
   "icons": [
-    {"src": "/pact-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "/pact-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    { "src": "/pact-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/pact-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

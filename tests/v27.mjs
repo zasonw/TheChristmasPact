@@ -454,8 +454,35 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   await sql("update pact_admin.identities set admitted=true where sid=$1 and n<=19", id);
   assert.ok((await control('start', {mode:'formal'})).error);
   await sql("update pact_admin.identities set admitted=true where sid=$1 and n=20", id);
+  ok(await control('rules', {
+    version: (await status()).version, mode: 'H', extended: false, duration: 60,
+    starts: 4, wins: 3, checks: 3, games: ['common', 'cards'],
+  }));
   ok(await control('start', {mode:'formal'}));
   assert.equal((await status()).formalRoster, 20);
+  ok(await control('endBriefing'));
+  for (const n of [1,2])
+    keys[n] = await sql('update pact_admin.identities set credential=gen_random_uuid() where sid=$1 and n=$2 returning credential v', id,n);
+  ok(await play(1, 'invite', {n:2}));
+  ok(await play(2, 'accept', {id:(await play(2)).requests[0].id}));
+  for (const correct of [false,true]) {
+    await draw();
+    const round = await begin('common');
+    const first = (await play(1)).round;
+    const second = (await play(2)).round;
+    assert.equal(new Set(first.board).size,5);
+    assert.equal(new Set(second.board).size,5);
+    assert.equal(first.solution,undefined);
+    const shared = first.board.filter(mark => second.board.includes(mark));
+    assert.equal(shared.length,1);
+    ok(await answer(1,round,shared[0]));
+    assert.equal((await play(2)).round.state,'playing');
+    ok(await answer(2,round,correct ? shared[0] : second.board.find(mark => mark!==shared[0])));
+    const result = await play(1);
+    assert.equal(result.round.state,correct ? 'won' : 'lost');
+    assert.equal(result.allianceRemaining,correct ? 2 : 3);
+  }
+
 
   console.log('v2.7 PASS');
 } finally {

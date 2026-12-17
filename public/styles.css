@@ -97,3 +97,10 @@ body.play:not(:has(#panel)){background:#0a201d;font:16px/1.5 "Noto Sans CJK SC",
 .overview-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 0; }
 .overview-stats div { padding: .6rem; border: 1px solid #58716b; border-radius: .35rem; }
 .overview-stats dd { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 700; }
+
+#install-pact { margin-top: 1rem; }
+#install-pact summary { color: #e6bd84; cursor: pointer; }
+.play main { padding-left: max(1.25rem, env(safe-area-inset-left)); padding-right: max(1.25rem, env(safe-area-inset-right)); }
+.intel-card { display: block; width: 100%; text-align: start; }
+.intel-card span, .intel-card small { display: block; margin-top: .4rem; }
+.intel-card small { color: #e6bd84; }
