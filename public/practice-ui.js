@@ -1,6 +1,6 @@
 import { api } from './access.js';
 
-const games = {
+export const games = {
   split: [
     '分裂密码',
     '切换成员，查看每人的位置和数字。每人输入同一个完整密码。',
@@ -57,7 +57,6 @@ export function openPractice(role, config = {}) {
     poll,
     busy,
     signature,
-    selected,
     current,
     syncTime;
   dialog.addEventListener('close', () => {
@@ -186,57 +185,8 @@ export function openPractice(role, config = {}) {
     const submit = (value) => sync({ op: 'submit', id: round.id, value });
     if (state === 'countdown') add(content, 'p', '准备开始');
     else if (round.submitted) add(content, 'p', '已提交，请切换其他成员');
-    else if (kind === 'split') {
-      add(
-        content,
-        'p',
-        round.board
-          .map(([i, digit]) => '第 ' + i + ' 位是 ' + digit)
-          .join('　'),
-      );
-      const field = add(content, 'input', '');
-      field.inputMode = 'numeric';
-      field.setAttribute('aria-label', '完整密码');
-      button(content, '提交密码', () => submit(field.value.trim()));
-    } else if (kind === 'relay') {
-      add(content, 'p', '你的号码　' + round.board);
-      button(content, '送出礼物', () => submit(true));
-    } else {
-      if (round.target) add(content, 'p', '请找出 ' + round.target);
-      const grid = add(content, 'div', '');
-      grid.className =
-        'practice-board ' + (kind === 'cards' ? 'practice-cards' : kind === 'common' ? 'practice-common' : '');
-      const sequence = [];
-      let send;
-      const values =
-        round.board ?? Array.from({ length: 8 }, (_, i) => String(i + 1));
-      values.forEach((value, index) => {
-        const b = button(grid, value, () => {
-          if (kind === 'order') {
-            const at = sequence.indexOf(value);
-            if (at >= 0) sequence.splice(at, 1);
-            else sequence.push(value);
-            send.disabled = sequence.length !== 4;
-            send.textContent = '确认提交　' + sequence.join(' ');
-          } else {
-            selected = kind === 'common' ? value : index;
-            send.disabled = false;
-            for (const cell of grid.children)
-              cell.setAttribute('aria-pressed', String(cell === b));
-          }
-        });
-        b.disabled = state === 'memory';
-        if (/[♥♦]/.test(value)) b.classList.add('red');
-      });
-      if (state === 'answer') {
-        selected = null;
-        send = button(content, '确认提交', () =>
-          submit(kind === 'order' ? sequence : selected),
-        );
-        send.disabled = true;
-      } else if (!round.timed)
-        button(content, '进入作答', () => sync({ op: 'flip', id: round.id }));
-    }
+    else renderPracticeBoard(content, round, submit,
+      () => sync({ op: 'flip', id: round.id }));
     button(content, '返回选游戏', menu);
   }
   function tick() {
@@ -304,4 +254,72 @@ export function openPractice(role, config = {}) {
   }
   menu();
   dialog.showModal();
+}
+
+export function renderPracticeBoard(content, round, submit, flip) {
+  const { kind, state } = round;
+  let selected;
+  const add = (root, tag, text) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    root.append(el);
+    return el;
+  };
+  const button = (root, text, click) => {
+    const el = add(root, 'button', text);
+    el.type = 'button';
+    el.onclick = click;
+    return el;
+  };
+  if (kind === 'split') {
+    add(
+      content,
+      'p',
+      round.board
+        .map(([i, digit]) => '第 ' + i + ' 位是 ' + digit)
+        .join('　'),
+    );
+    const field = add(content, 'input', '');
+    field.inputMode = 'numeric';
+    field.setAttribute('aria-label', '完整密码');
+    button(content, '提交密码', () => submit(field.value.trim()));
+  } else if (kind === 'relay') {
+    add(content, 'p', '你的号码　' + round.board);
+    button(content, '送出礼物', () => submit(true));
+  } else {
+    if (round.target) add(content, 'p', '请找出 ' + round.target);
+    const grid = add(content, 'div', '');
+    grid.className =
+      'practice-board ' + (kind === 'cards' ? 'practice-cards' : kind === 'common' ? 'practice-common' : '');
+    const sequence = [];
+    let send;
+    const values =
+      round.board ?? Array.from({ length: 8 }, (_, i) => String(i + 1));
+    values.forEach((value, index) => {
+      const b = button(grid, value, () => {
+        if (kind === 'order') {
+          const at = sequence.indexOf(value);
+          if (at >= 0) sequence.splice(at, 1);
+          else sequence.push(value);
+          send.disabled = sequence.length !== 4;
+          send.textContent = '确认提交　' + sequence.join(' ');
+        } else {
+          selected = kind === 'common' ? value : index;
+          send.disabled = false;
+          for (const cell of grid.children)
+            cell.setAttribute('aria-pressed', String(cell === b));
+        }
+      });
+      b.disabled = state === 'memory';
+      if (/[♥♦]/.test(value)) b.classList.add('red');
+    });
+    if (state === 'answer') {
+      selected = null;
+      send = button(content, '确认提交', () =>
+        submit(kind === 'order' ? sequence : selected),
+      );
+      send.disabled = true;
+    } else if (!round.timed)
+      button(content, '进入作答', () => flip());
+  }
 }

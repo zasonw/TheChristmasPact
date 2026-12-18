@@ -1,3 +1,4 @@
+import { sandboxAction } from './sandbox.js';
 import { practiceAction } from './practice.js';
 import { DurableObject } from 'cloudflare:workers';
 
@@ -17,6 +18,30 @@ export class PactBridge extends DurableObject {
       return { error: '测试暂不可用，请重试' };
     }
   }
+  async sandbox(body, host = null, inventory = null) {
+    try {
+      return await this.ctx.storage.transaction(async tx => {
+        const previous = await tx.get('sandbox');
+        const { room, data } = sandboxAction(previous, body, Date.now(), host, inventory);
+        if (!room) {
+          await tx.delete('sandbox');
+          await tx.deleteAlarm();
+        }
+        else {
+          await tx.put('sandbox', room);
+          if (!previous) await tx.setAlarm(room.expires);
+        }
+        return data;
+      });
+    } catch (error) {
+      return { error: error instanceof Error && /[\u3400-\u9fff]/.test(error.message)
+        ? error.message : '沙盒暂不可用，请重试' };
+    }
+  }
+  async alarm() {
+    // Only sandbox objects schedule alarms.
+    await this.ctx.storage.deleteAll();
+  }
   async credential() {
     let key = await this.ctx.storage.get('bridge');
     if (!key) {
@@ -33,6 +58,7 @@ import { supabaseUrl, publishableKey } from './public/supabase.js';
 
 const paths = {
   player: ['redeem', 'play', 'leave'],
+  sandbox: ['room'],
   admin: [
     'control',
     'practice',
@@ -112,6 +138,16 @@ export default {
           '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' +
           (v ? (r === 'admin' ? 43200 : 86400) : 0),
       );
+    if (role === 'sandbox') {
+      try {
+        const body = await req.json();
+        if (!/^[a-f0-9]{64}$/.test(body?.room) || !/^[a-f0-9-]{36}$/.test(body?.key)
+          || !['join', 'status', 'verify', 'try', 'submit'].includes(body?.op)) return reply({}, 400);
+        return reply(await env.PACT_BRIDGE.getByName('sandbox:' + body.room).sandbox(body));
+      } catch {
+        return reply({}, 502);
+      }
+    }
     if (!['exchange', 'redeem'].includes(op) && !get(role))
       return reply({}, 403);
     const bridge = await bridgeKey(env);
@@ -182,6 +218,16 @@ export default {
         if (status?.error) return reply({}, status.status || 403);
         if (role === 'station' && (status.paused || status.idle !== true || status.n || status.round) && body.op !== 'clear')
           return reply({ error: '此验证台暂不可测试，请返回正式画面' });
+        if (role === 'admin' && ['room-create', 'room-status', 'room-start', 'room-delete'].includes(body.op)) {
+          const create = body.op === 'room-create';
+          const room = create ? randomKey() : body.room;
+          if (!/^[a-f0-9]{64}$/.test(room)) return reply({}, 400);
+          const inventory = create ? status.intel?.filter(c =>
+            /^I-[0-9]{3}$/.test(c.id) && typeof c.text === 'string' && typeof c.truth === 'boolean') : null;
+          const data = await env.PACT_BRIDGE.getByName('sandbox:' + room).sandbox(
+            { ...body, op: body.op.slice(5) }, get(role), inventory);
+          return reply({ ...data, ...(create && !data.error ? { room } : {}) });
+        }
         if (!['status', 'start', 'flip', 'submit', 'clear'].includes(body.op)) return reply({}, 400);
         if (body.op === 'start' && (typeof body.request !== 'string' || !/^[a-f0-9-]{36}$/.test(body.request))) return reply({}, 400);
         return reply(await env.PACT_BRIDGE.getByName('practice:' + role + ':' + get(role)).practice(body, role));

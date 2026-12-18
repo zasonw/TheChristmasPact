@@ -13,3 +13,5 @@
 .practice-board button[aria-pressed=true]{outline:3px solid #ddac4c;outline-offset:1px}
 
 .practice-board.practice-common { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.sandbox-qr { display: block; width: 10rem; height: auto; margin: .75rem 0; }
+#sandbox button { margin: .25rem; }

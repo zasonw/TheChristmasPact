@@ -445,8 +445,6 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   ok(await control('endBriefing'));
   for (const n of [1,2])
     keys[n] = await sql('update pact_admin.identities set credential=gen_random_uuid() where sid=$1 and n=$2 returning credential v', id,n);
-  ok(await play(1, 'invite', {n:2}));
-  ok(await play(2, 'accept', {id:(await play(2)).requests[0].id}));
   // Check the production generator for every supported alliance size.
   for (const count of [2,3,4,5]) {
     for (let repeat=0;repeat<20;repeat++) {
@@ -458,24 +456,87 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
       assert.deepEqual(boards[0].filter(v=>boards.every(b=>b.includes(v))),[prepared.solution]);
     }
   }
-  for (const correct of [false,true]) {
+  // The 20-player boundary was tested through the host action above. Widen
+  // this fixture's frozen roster to exercise every supported alliance size.
+  await sql('update pact_admin.sessions set pact29_roster=array(select generate_series(1,40)) where id=$1', id);
+  for (const n of [3,4,5])
+    keys[n] = await sql('update pact_admin.identities set credential=gen_random_uuid() where sid=$1 and n=$2 returning credential v', id,n);
+
+  const finishCommon = async (round, members, correct) => {
+    const views = await Promise.all(members.map(async n => (await play(n)).round));
+    for (const [i, view] of views.entries()) {
+      assert.equal(view.id, round);
+      assert.equal(view.kind, 'common');
+      assert.equal(new Set(view.board).size, 5);
+      assert.equal(view.solution, undefined);
+      assert.deepEqual((await play(members[i])).round.board, view.board);
+    }
+    const intersection = views[0].board.filter(mark => views.every(v => v.board.includes(mark)));
+    assert.equal(intersection.length, 1);
+    const [symbol] = intersection;
+    const last = members.at(-1);
+    for (const n of members.slice(0,-1)) ok(await answer(n, round, symbol));
+    ok(await answer(1, round, symbol));
+    assert.equal((await play(last)).round.state, 'playing');
+    const lastAnswer = correct ? symbol : views.at(-1).board.find(mark => mark !== symbol);
+    ok(await answer(last, round, lastAnswer));
+    return { result: await play(1), last, lastAnswer };
+  };
+
+  for (const size of [2,3,4,5]) {
+    ok(await play(1, 'invite', {n:size}));
+    const invite = (await play(size)).requests.find(q => q.to === size && q.status === 'pending');
+    ok(await play(size, 'accept', {id:invite.id}));
+    const members = Array.from({length:size}, (_, i) => i+1);
+    if (size>2) {
+      for (const n of members.slice(0,-1))
+        ok(await play(n, 'approve', {id:invite.id}));
+    }
+    assert.deepEqual((await play(1)).members, members);
+    assert.equal((await play(1)).allianceRemaining, 3);
+    await draw();
+
+    const failed = await begin('common');
+    const bad = await finishCommon(failed, members, false);
+    assert.equal(bad.result.round.state, 'lost');
+    assert.equal(bad.result.allianceRemaining, 3);
+    assert.equal(bad.result.round.items, null);
+
+    await draw();
+    const timed = await begin('common');
+    await sql("update pact_admin.rounds set deadline=now()-interval '1 second' where id=$1", timed);
+    const expired = await play(1);
+    assert.equal(expired.round.state, 'expired');
+    assert.equal(expired.round.items, null);
+    assert.equal(expired.allianceRemaining, 3);
+
     await draw();
     const round = await begin('common');
-    const first = (await play(1)).round;
-    const second = (await play(2)).round;
-    assert.equal(new Set(first.board).size,5);
-    assert.equal(new Set(second.board).size,5);
-    assert.equal(first.solution,undefined);
-    const shared = first.board.filter(mark => second.board.includes(mark));
-    assert.equal(shared.length,1);
-    ok(await answer(1,round,shared[0]));
-    assert.equal((await play(2)).round.state,'playing');
-    ok(await answer(2,round,correct ? shared[0] : second.board.find(mark => mark!==shared[0])));
-    const result = await play(1);
-    assert.equal(result.round.state,correct ? 'won' : 'lost');
-    assert.equal(result.allianceRemaining,correct ? 2 : 3);
+    const success = await finishCommon(round, members, true);
+    const items = success.result.round.items;
+    assert.equal(success.result.round.state, 'won');
+    assert.equal(success.result.allianceRemaining, 2);
+    assert.equal(new Set(items).size, size-1);
+    for (const n of members) {
+      const player = await play(n);
+      assert.ok(items.every(item => player.intel.some(([num]) => num === item)));
+    }
+    await answer(success.last, round, success.lastAnswer);
+    const afterRetry = await play(1);
+    assert.deepEqual(afterRetry.round.items, items);
+    assert.equal(afterRetry.allianceRemaining, 2);
   }
 
+  await draw();
+  ok(await play(1, 'open', {kind:'common', demo:true}));
+  const practice = (await play(1)).round.id;
+  ok(await play(2, 'ready', {id:practice}));
+  await sql('update pact_admin.rounds set began=now() where id=$1', practice);
+  const demoResult = await finishCommon(practice, [1,2], true);
+  assert.equal(demoResult.result.round.state, 'won');
+  assert.equal(demoResult.result.round.items, null);
+  assert.equal(demoResult.result.allianceRemaining, 2);
+  console.log('Common Symbol 2–5 players, retry, timeout, reconnect and demo isolation PASS');
 
   console.log('v2.7 PASS');
 } finally {
