@@ -75,7 +75,7 @@ $('login').onsubmit = async (event) => {
         api('player', 'redeem', { key: ticketCode, proof, client });
       let result = await redeem();
       if (result.confirm) {
-        if (!confirm('继续 ' + code(result.confirm) + '？原设备将停止操作。')) {
+        if (!(await confirmAction('接管 ' + code(result.confirm), '原设备将停止操作。', '接管身份'))) {
           notice.textContent = '已取消换机';
           return;
         }
@@ -317,48 +317,47 @@ function navigate(to, choice) {
   render(state);
   scrollTo(0, 0);
 }
-function quit(r) {
-  if (
-    confirm(
-      r.demo
-        ? '退出本次示范？'
-        : r.item
-          ? '结束验证？已扣的 1 分不会退回。'
-          : '确认结束全队本轮挑战？',
-    )
-  )
-    sync('quit', { id: r.id });
+function confirmAction(title, consequence, label) {
+  return new Promise(resolve => {
+    if (document.querySelector('.action-dialog[open]')) return resolve(false);
+    const modal = add(document.body, 'dialog');
+    modal.className = 'action-dialog';
+    add(modal, 'h3', title).id = 'action-dialog-title';
+    modal.setAttribute('aria-labelledby', 'action-dialog-title');
+    add(modal, 'p', consequence);
+    button(modal, '返回', () => modal.close(), true).autofocus = true;
+    button(modal, label, () => modal.close('accepted'));
+    modal.onclose = () => {
+      resolve(modal.returnValue === 'accepted');
+      modal.remove();
+    };
+    modal.showModal();
+  });
+}
+async function quit(r) {
+  const label = r.demo ? '退出示范' : '结束本轮';
+  const consequence = r.demo ? '本次示范将结束。'
+    : r.item ? '已扣的 1 分不会退回。' : '这会结束全队的本轮挑战。';
+  if (await confirmAction(label, consequence, label)) {
+    if (state?.round?.id === r.id && activeRound(state.round)) sync('quit', { id: r.id });
+  }
 }
 window.addEventListener('popstate', () => {
   if (activeRound(state?.round)) {
     history.pushState(null, '', location.href);
-    quit(state.round);
   } else if (state) navigate('home');
 });
-function launch(k, demo) {
+async function launch(k, demo) {
   const item = Number(selected);
   if (!demo && ['spot', 'cards'].includes(k)) {
     if (!Number.isInteger(item) || item < 1 || item > 600) {
       notice.textContent = '这个编号目前无法验证';
       return;
     }
-    const modal = add(document.body, 'dialog');
-    add(modal, 'h3', '#' + item + ' · ' + names[k]);
-    add(
-      modal,
-      'p',
-      '剩余验证 ' +
-        (state.rules.checks - (state.debits?.length || 0)) +
-        ' 次。开始即扣 1 分，无论成功或失败。',
-    );
-    button(modal, '开始验证（−1分）', () => {
-      modal.close();
-      send();
-    });
-    button(modal, '返回', () => modal.close(), true);
-    modal.onclose = () => modal.remove();
-    modal.showModal();
-  } else if (demo || confirm('准备正式挑战？全员准备后开始倒数。')) send();
+    const remaining = state.rules.checks - (state.debits?.length || 0);
+    if (await confirmAction('#' + item + ' · ' + names[k],
+      `剩余验证 ${remaining} 次。开始扣 1 分，成功返还 2 分。`, '开始验证（−1分）')) send();
+  } else if (demo || await confirmAction('准备正式挑战', '全员准备后开始倒数。', '继续准备')) send();
   function send() {
     if (
       !pending ||
@@ -755,8 +754,8 @@ function teamPage(s) {
     button(
       box,
       '退出联盟',
-      () => {
-        if (confirm('退出将结束联盟挑战，保留旧情报和已用次数。'))
+      async () => {
+        if (await confirmAction('退出联盟', '退出将结束联盟挑战，保留旧情报和已用次数。', '确认退出联盟'))
           sync('leave');
       },
       true,
@@ -1124,7 +1123,7 @@ function render(s) {
       home,
       '退出本机',
       async () => {
-        if (!confirm('确认退出本机？请保管好入场卡。')) return;
+        if (!(await confirmAction('退出本机', '重新入场需要原玩家卡。', '确认退出本机'))) return;
         if (key.startsWith('card-'))
           await api('player', 'leave', { marker: key });
         if (localStorage.getItem('pact') === key)

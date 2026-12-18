@@ -84,7 +84,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       if (i === 0) await page.locator('#ticket').press('Enter');
       else await page.click('#enter');
       await page.getByText('主页', { exact: true }).waitFor();
-      page.on('dialog', (d) => d.accept());
+
       return page;
     }
     if (process.env.SHARED_CLUE_TEST) {
@@ -133,6 +133,7 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
     await enter('7249');
     if (!dropped) throw Error('retry not exercised');
     await click(page, '正式开始');
+    await click(page, '继续准备');
     await click(page, '确认准备');
     await click(b, '确认准备');
     await page.locator('.digits').waitFor();
@@ -157,8 +158,20 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       throw Error('failed round changed inventory or ledger');
     await page.getByText(/分裂密码 · 30/).click();
     await click(page, '跳过示范，准备正式挑战');
+    await click(page, '继续准备');
     for (const tab of [page, b]) await click(tab, '确认准备');
     await page.locator('.digits').waitFor();
+    await page.evaluate(() => new Promise(resolve => {
+      addEventListener('popstate', resolve, { once: true });
+      history.back();
+    }));
+    await page.locator('.digits').waitFor();
+    if (await page.locator('dialog[open]').count()) throw Error('Back opened the leave dialog');
+    await click(page, '退出本轮');
+    await page.getByText('这会结束全队的本轮挑战。').waitFor();
+    await page.locator('dialog[open]').getByRole('button', { name: '返回' }).click();
+    await page.locator('.digits').waitFor();
+
     await b.locator('#task h2').first().waitFor();
     hints.splice(
       0,
