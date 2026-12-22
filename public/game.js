@@ -1,4 +1,4 @@
-import { installGuide } from './install.js';
+import { installGuide, openInstallModal, isStandalone } from './install.js';
 import { api } from './access.js';
 import { code, parseCode } from './codes.js';
 import { request } from './supabase.js';
@@ -50,7 +50,12 @@ let key = localStorage.getItem('pact'),
 let scanned = new URLSearchParams(location.hash.slice(1)).get('card');
 ticket.value = scanned ? '' : location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', location.pathname);
-$('resume').hidden = !key;
+function updateLoginHints() {
+  $('resume').hidden = !key;
+  const hint = $('standalone-hint');
+  if (hint) hint.hidden = !(isStandalone() && !key);
+}
+updateLoginHints();
 $('resume').onclick = () => {
   history.replaceState(null, '', location.pathname);
   sync();
@@ -144,7 +149,7 @@ async function sync(op = 'status', data) {
       $('login').hidden = false;
       if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
       state = previous = key = selected = queued = null;
-      $('resume').hidden = true;
+      updateLoginHints();
       return;
     }
     state = s;
@@ -732,13 +737,84 @@ function challenge(r, n) {
   }
   button(box, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
 }
+function isStartingId(s, id) {
+  return s?.startingClue == null && id === (s?.initial ?? s?.n);
+}
+function openRulesDialog(s) {
+  if (document.querySelector('.rules-dialog[open]')) return;
+  const dialog = add(document.body, 'dialog');
+  dialog.className = 'rules-dialog';
+  const title = add(dialog, 'h3', '圣诞密约 · 玩法规则');
+  title.id = 'rules-dialog-title';
+  dialog.setAttribute('aria-labelledby', title.id);
+  const checks = s?.rules?.checks ?? 3;
+  const items = [
+    [
+      '人数与联盟上限',
+      '正式场支持 10–40 人。10–29 人每盟最多 3 人；30–39 人每盟最多 4 人；40 人每盟最多 5 人。',
+    ],
+    [
+      '联盟挑战与 3 颗星',
+      '每个联盟拥有 3 次情报获取机会（★★★）。4 款联盟合作小游戏由系统随机分配，每次挑战成功每人获 1 条秘密情报。3 颗星用完（☆☆☆）后仍可留在当前联盟等待终局，也可退出换盟。',
+    ],
+    [
+      '专属情报与个人验证',
+      `你的「专属情报」100% 真实；联盟获得的「秘密情报」有真有假。每人拥有 ${checks} 次个人验证机会，前往验证台 A/B 查询与配对免费，正式开始扣 1 分、挑战成功返还 2 分并仅向你揭示真假。`,
+    ],
+    [
+      '终局积分与 15% 安慰池',
+      '终局时按资源组合结算积分池，由该组合的联盟共同分配。非活跃组合（死池）设有 15% 安慰池保底，但只有活跃组合才能触发愿望加分。',
+    ],
+    [
+      '秘密愿望终局揭晓',
+      '你的秘密愿望在游戏过程中保密，将在终局结算画面揭晓；若你所在的活跃组合满足愿望，额外 +2 分。',
+    ],
+  ];
+  const list = add(dialog, 'dl');
+  list.className = 'rules-list';
+  for (const [heading, desc] of items) {
+    add(list, 'dt', heading);
+    add(list, 'dd', desc);
+  }
+  const actions = add(dialog, 'div');
+  actions.className = 'dialog-actions';
+  button(
+    actions,
+    '添加到主屏幕',
+    () => {
+      dialog.close();
+      openInstallModal();
+    },
+    true,
+  );
+  button(actions, '知道了', () => dialog.close());
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+}
 function allianceProgress(root, s) {
   if (s.allianceLimit == null) return;
   add(root, 'p', `联盟人数 ${s.members.length}/${s.allianceLimit}`);
   if (s.members.length < 2) return;
-  const stars = add(root, 'span', '★'.repeat(s.allianceRemaining) + '☆'.repeat(3 - s.allianceRemaining));
+  const stars = add(
+    root,
+    'span',
+    '★'.repeat(s.allianceRemaining) + '☆'.repeat(3 - s.allianceRemaining),
+  );
+  stars.className = 'stars';
   stars.setAttribute('aria-hidden', 'true');
-  add(root, 'p', `剩余 ${s.allianceRemaining} 次情报获取机会 · 每次成功获得 ${s.allianceReward} 条`);
+  add(
+    root,
+    'p',
+    `剩余 ${s.allianceRemaining} 次情报获取机会 · 每次成功获得 ${s.allianceReward} 条`,
+  );
+  if (s.allianceRemaining === 0) {
+    const tip = add(
+      root,
+      'p',
+      '本盟 3 颗星已用完：你可以继续留在当前联盟等待终局计分，也可以退出后另寻盟友重新挑战。',
+    );
+    tip.className = 'zero-star-tip';
+  }
 }
 function teamPage(s) {
   const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
@@ -763,9 +839,13 @@ function teamPage(s) {
     const games = section('联盟挑战');
     const played = s.history?.length || 0;
     if (s.allianceLimit == null) add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
-    if (!s.modern) for (const k of ['split', 'order']) choices(games, k);
-    else if (s.gift) choices(games, s.gift);
-    else {
+    if (s.allianceRemaining === 0) {
+      add(games, 'p', '当前联盟已无剩余情报获取次数（☆☆☆），可留盟等待终局或换盟挑战。');
+    } else if (!s.modern) {
+      for (const k of ['split', 'order']) choices(games, k);
+    } else if (s.gift) {
+      choices(games, s.gift);
+    } else {
       add(games, 'p', '打开任意礼盒。第一位成员的选择将为全队锁定本轮挑战。');
       const gifts = add(games, 'div');
       gifts.className = 'gifts';
@@ -820,6 +900,18 @@ function teamPage(s) {
       }
     }
   }
+  if (s.history?.length) {
+    const historyBox = section('挑战记录');
+    const details = add(historyBox, 'details');
+    details.className = 'history-details';
+    add(details, 'summary', `展开历史记录（${s.history.length} 场）`);
+    for (const [k, result] of s.history)
+      add(
+        details,
+        'p',
+        names[k] + ' · ' + { changed: '成员变动', ...states }[result],
+      );
+  }
 }
 function balance(s) {
   return s.managed
@@ -832,10 +924,14 @@ function balance(s) {
     : '累计验证扣分 · ' + (s.debits?.length || 0) + ' 分';
 }
 function startingClue(root, s) {
-  const clue = s.intel.find(([id]) => id === (s.initial ?? s.n));
+  const text =
+    s.startingClue != null
+      ? s.startingClue
+      : s.intel.find(([id]) => id === (s.initial ?? s.n))?.[1];
   const details = add(root, 'details');
-  add(details, 'summary', '查看我的专属情报');
-  add(details, 'p', clue?.[1] ?? '等待分配');
+  details.className = 'starting-clue';
+  add(details, 'summary', '我的专属情报 · 100% 真实');
+  add(details, 'p', text ?? '等待分配');
 }
 function intelPage(s) {
   startingClue(section('专属情报'), s);
@@ -896,7 +992,7 @@ function intelPage(s) {
   };
   filter.onchange = refreshFilter;
   for (const [id, clue] of list) {
-    if (id === (s.initial ?? s.n)) continue;
+    if (isStartingId(s, id)) continue;
     const attempts = (s.debits || []).filter(d => d[0] === id);
     const win = attempts.find(d => d[3] === 'won');
     const failed = attempts.some(d => ['lost', 'expired', 'cancelled'].includes(d[3]));
@@ -921,7 +1017,7 @@ function intelPage(s) {
     );
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
-    else if (s.managed && selected === s.initial)
+    else if (s.managed && isStartingId(s, selected))
       add(detail, 'p', '初始情报无法验证。');
     else if (s.managed && s.debits?.some((d) => d[0] === selected))
       add(detail, 'p', '本条已尝试，无法重复验证。');
@@ -965,7 +1061,7 @@ function intelPage(s) {
 }
 function unread(id) {
   return (
-    id !== (state.initial ?? state.n) &&
+    !isStartingId(state, id) &&
     !localStorage.getItem(storeKey('read' + id))
   );
 }
@@ -1012,9 +1108,16 @@ function render(s) {
       true,
     );
   }
-  const bar = add(game, 'div', code(s.n) + ' · ' + s.title);
+  const bar = add(game, 'div');
   bar.className = 'gamebar';
-  add(bar, 'strong').id = 'clockGame';
+  const titleSpan = add(bar, 'span', code(s.n) + ' · ' + s.title);
+  titleSpan.className = 'gamebar-title';
+  const barRight = add(bar, 'div');
+  barRight.className = 'gamebar-right';
+  add(barRight, 'strong').id = 'clockGame';
+  const rulesBtn = button(barRight, '规则', () => openRulesDialog(state), true);
+  rulesBtn.className = 'secondary rules-btn';
+  rulesBtn.type = 'button';
   add(bar, 'div').id = 'warning';
   if (s.paused) {
     add(
@@ -1064,9 +1167,24 @@ function render(s) {
           '联盟 ' +
             (s.final.combination || '未匹配') +
             ' · ' +
-            s.final.alliance +
-            ' 分',
+            Number(s.final.alliance ?? 0).toFixed(2) +
+            ' 分' +
+            (s.final.consolation ? '（安慰池保底）' : ''),
         );
+        if (s.final.wish != null || s.final.wish_points != null) {
+          const wishCard = add(end, 'div');
+          wishCard.className = 'wish-reveal';
+          if (s.final.wish)
+            add(wishCard, 'strong', '秘密愿望揭晓 · ' + s.final.wish);
+          if (s.final.wish_points != null) {
+            const pts = Number(s.final.wish_points);
+            add(
+              wishCard,
+              'p',
+              '愿望加分 · ' + (pts > 0 ? '+' + pts : pts) + ' 分',
+            );
+          }
+        }
       }
     }
   }
@@ -1106,19 +1224,13 @@ function render(s) {
         true,
       );
     }
-    const secretCount = s.intel.filter(([id]) => id !== (s.initial ?? s.n)).length;
+    const secretCount = s.intel.filter(([id]) => !isStartingId(s, id)).length;
     add(home, 'p', `我的秘密情报 ${secretCount} 条 · ${balance(s)}`);
     const used = s.debits?.length || 0;
     add(home, 'p', `个人验证已用 ${used} 次 · 剩余 ${Math.max(0, s.rules.checks - used)} 次`);
-    installGuide(home);
-    if (s.intel.some(([id]) => id !== (s.initial ?? s.n) && unread(id)))
+    if (s.intel.some(([id]) => !isStartingId(s, id) && unread(id)))
       button(home, '查看新获得的情报', () => navigate('intel'));
-    for (const [k, result] of s.history || [])
-      add(
-        home,
-        'p',
-        names[k] + ' · ' + { changed: '成员变动', ...states }[result],
-      );
+    installGuide(home);
     button(
       home,
       '退出本机',

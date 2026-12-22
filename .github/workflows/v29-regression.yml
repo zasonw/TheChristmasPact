@@ -1,7 +1,10 @@
-name: V2.9 isolated regression
+name: V3.1 regression
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -17,6 +20,10 @@ jobs:
         run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.3 playwright@1.58.2
       - name: Check six independent practice games
         run: node tests/practice.mjs
+      - name: Check multiplayer sandbox engine
+        run: node tests/sandbox.mjs
+      - name: Check V3.1 world & intelligence engine
+        run: node tests/v3_engine.mjs
       - name: Check database and scored gameplay
         run: |
           for t in access codes directory play reuse v27; do node tests/$t.mjs || exit 1; done

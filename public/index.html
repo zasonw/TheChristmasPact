@@ -6,6 +6,8 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#10211f">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="圣诞密约">
   <link rel="manifest" href="./pact.webmanifest">
   <link rel="apple-touch-icon" href="./pact-180.png">
   <title>圣诞密约</title>
@@ -16,10 +18,14 @@
     <form id="login">
       <header><h1>圣诞密约</h1></header>
       <section>
+        <div id="standalone-hint" class="recovery-tip" hidden>
+          <strong>恢复我的玩家身份</strong>
+          <p>首次从手机主屏幕打开时，请输入你原卡上的 6 位数字或重新扫描原二维码，即可立即恢复原身份，不会创建重复玩家，原有联盟与情报全部保留。</p>
+        </div>
         <label>六位入场码<input inputmode="numeric" id="ticket" required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" placeholder="输入卡上的六位数字"></label>
         <button id="enter">加入游戏</button>
-        <button id="resume" type="button" class="secondary" hidden>恢复身份</button>
-        <p>也可扫描卡内二维码。换手机请使用原卡，切勿分享入场码。</p>
+        <button id="resume" type="button" class="secondary" hidden>恢复我的玩家身份</button>
+        <p>也可扫描卡内二维码。换手机或从主屏幕首次打开时，使用原 6 位码或原二维码即可恢复身份，切勿分享入场码。</p>
       </section>
     </form>
     <p role="status" id="notice"></p><div id="game"></div>

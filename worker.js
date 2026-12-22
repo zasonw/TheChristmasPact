@@ -1,5 +1,6 @@
 import { sandboxAction } from './sandbox.js';
 import { practiceAction } from './practice.js';
+import { generateV3Attempt } from './v3/engine.js';
 import { DurableObject } from 'cloudflare:workers';
 
 // Only this service binding can retrieve the key. Operators register its digest.
@@ -70,6 +71,7 @@ const paths = {
     'station-status',
     'station-issue',
     'station-close',
+    'v3-generate',
     'logout',
   ],
   station: ['practice', 'exchange', 'status', 'pair', 'start', 'answer', 'clear', 'pick'],
@@ -231,6 +233,66 @@ export default {
         if (!['status', 'start', 'flip', 'submit', 'clear'].includes(body.op)) return reply({}, 400);
         if (body.op === 'start' && (typeof body.request !== 'string' || !/^[a-f0-9-]{36}$/.test(body.request))) return reply({}, 400);
         return reply(await env.PACT_BRIDGE.getByName('practice:' + role + ':' + get(role)).practice(body, role));
+      }
+      if (role === 'admin' && op === 'v3-generate') {
+        const ctx = await call('admin', 'control', { op: 'v3RosterContext' });
+        if (ctx?.error) return reply(ctx, ctx.status || 403);
+        if (ctx.started) {
+          return reply({ ok: false, passed: false, retryable: false, error: '本场已开始，无法重新生成世界与情报' }, 409);
+        }
+        if (body.sessionId && body.sessionId !== ctx.sid) {
+          return reply({ ok: false, passed: false, retryable: false, error: '场次已变更，请刷新页面' }, 409);
+        }
+        if (!Array.isArray(ctx.roster) || ctx.roster.length < 10 || ctx.roster.length > 40) {
+          return reply({ ok: false, passed: false, retryable: false, error: '当前入场人数需在 10–40 人之间方可生成' }, 409);
+        }
+        const seed = body.seed != null && String(body.seed).trim() !== '' ? String(body.seed) : randomKey();
+        const variant = body.variant === 'A' ? 'A' : body.variant === 'C15' ? 'C15' : (ctx.variant || 'C15');
+        const checks = body.checks ?? ctx.checks ?? 3;
+        const attempt = generateV3Attempt({ roster: ctx.roster, seed, variant, checks });
+        if (!attempt.passed) {
+          return reply({
+            ok: true,
+            passed: false,
+            retryable: attempt.retryable,
+            seed: attempt.seed,
+            audit: attempt.audit,
+          });
+        }
+        const saved = await call('admin', 'control', {
+          op: 'saveV3Draft',
+          sessionId: ctx.sid,
+          snapshot: attempt.snapshot,
+        });
+        if (saved?.error) {
+          return reply({ ok: false, passed: false, retryable: false, error: saved.error }, saved.status || 409);
+        }
+        const snap = attempt.snapshot;
+        return reply({
+          ok: true,
+          passed: true,
+          retryable: false,
+          seed: attempt.seed,
+          roster_hash: snap.roster_hash,
+          audit: attempt.audit,
+          preview: {
+            roster_n: snap.roster_n,
+            roster_hash: snap.roster_hash,
+            variant: snap.config_params.variant,
+            consolation_rate: snap.config_params.consolation_rate,
+            consolation_pair: snap.config_params.consolation_pair,
+            consolation_triple: snap.config_params.consolation_triple,
+            active_combos: snap.active_combos,
+            pools: snap.pools,
+            t1_pool_count: attempt.audit.t1_pool_count,
+            t1_table_count: attempt.audit.t1_table_count,
+            t2_total: attempt.audit.t2_total,
+            t2_true: attempt.audit.t2_true,
+            t2_false: attempt.audit.t2_false,
+            decoy_arch: attempt.audit.decoy_arch,
+            decoy_count: attempt.audit.decoy_count,
+          },
+        });
       }
       const result = await call(role, op, body);
       if (result?.error && result.status) return reply(result, result.status);

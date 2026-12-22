@@ -451,3 +451,75 @@ td .inline {
     gap: 12px;
   }
 }
+
+/* V3.1 Moderator Console additions */
+.v3-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #486f63;
+  border-radius: 10px;
+  background: #0f2723;
+}
+.v3-preview {
+  border: 1px solid #3c5f55;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #0b201c;
+}
+.v3-preview summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+}
+.v3-preview p {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.v3-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.v3-badge.pass {
+  background: #1a4d3a;
+  color: #8cf2c0;
+  border: 1px solid #3c9b72;
+}
+.v3-badge.fail {
+  background: #512321;
+  color: #ffb8b0;
+  border: 1px solid #b5544d;
+}
+.v3-warning {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #482824;
+  color: #ffd0c9;
+  border: 1px solid #9d544c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.clue-starting {
+  padding: 10px 12px;
+  border-left: 3px solid var(--gold);
+  border-radius: 6px;
+  background: #102924;
+  color: #fff2d6;
+}
+.test-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+

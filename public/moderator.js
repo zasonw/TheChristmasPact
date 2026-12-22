@@ -1,3 +1,4 @@
+import { openPractice } from './practice-ui.js';
 import { openSandbox } from './sandbox-ui.js';
 import { api, exchange } from './access.js';
 import { code } from './codes.js';
@@ -39,7 +40,25 @@ let state,
   offset,
   timer,
   busy = false,
-  details = null;
+  details = null,
+  v3State = null,
+  v3Generating = false,
+  v3Progress = '';
+function getV3Variant() {
+  return (
+    state?.variant ||
+    state?.v3Variant ||
+    state?.v3Draft?.config_params?.variant ||
+    state?.v3Draft?.variant ||
+    localStorage.getItem('pact-v3-variant') ||
+    'C15'
+  );
+}
+function getBriefingMinutes() {
+  const v =
+    state?.briefing ?? state?.briefing_minutes ?? state?.briefingMinutes;
+  return typeof v === 'number' && !Number.isNaN(v) ? v : 5;
+}
 function el(root, tag, text, cls) {
   const item = document.createElement(tag);
   if (text != null) item.textContent = text;
@@ -83,6 +102,9 @@ function logout(text) {
   clearTimeout(timer);
   latest++;
   state = null;
+  v3State = null;
+  v3Generating = false;
+  v3Progress = '';
   modal.close();
   view.replaceChildren();
   $('console').hidden = true;
@@ -110,11 +132,16 @@ function now() {
 function locked() {
   return !!state.finished || now() >= Date.parse(state.stop);
 }
+function briefingMs() {
+  return Math.max(0, getBriefingMinutes()) * 60000;
+}
 function briefing() {
+  const ms = briefingMs();
   return (
     state.start &&
     !state.briefingEndedAt &&
-    now() < Date.parse(state.start) + 300000
+    ms > 0 &&
+    now() < Date.parse(state.start) + ms
   );
 }
 const time = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
@@ -133,7 +160,7 @@ function tick() {
     0,
     Math.ceil(
       ((briefing()
-        ? Date.parse(state.start) + 300000
+        ? Date.parse(state.start) + briefingMs()
         : Date.parse(state.stop)) -
         now()) /
         1000,
@@ -162,7 +189,7 @@ function network(bad) {
   document.body.classList.toggle('syncing', bad);
   document
     .querySelectorAll('[data-write]')
-    .forEach((b) => (b.disabled = bad || busy));
+    .forEach((b) => (b.disabled = bad || busy || b.dataset.locked === '1'));
 }
 async function refresh() {
   clearTimeout(timer);
@@ -176,6 +203,8 @@ async function refresh() {
       page = 0;
       drafts.clear();
       filters.clear();
+      v3State = null;
+      v3Progress = '';
       $('search').value = '';
       $('absent').checked = false;
     }
@@ -315,11 +344,24 @@ function person(r) {
     '',
   );
   line(body, r.resource + ' · ' + r.wish);
-  for (const [id, text] of r.clues || [])
-    line(
-      body,
-      (id > 100 ? '' : 'I-' + String(id).padStart(3, '0') + ' · ') + text,
-    );
+  const startClue = r.startingClue ?? r.starting_clue;
+  if (startClue) {
+    el(body, 'p', '专属情报（100% 真实）· ' + startClue, 'clue-starting');
+  }
+  const secretList = r.secretClues ?? r.secret_clues ?? r.clues ?? [];
+  if (secretList.length) {
+    el(body, 'small', '持有秘密情报（' + secretList.length + ' 条）');
+    for (const item of secretList) {
+      const [id, text] = Array.isArray(item)
+        ? item
+        : [item?.id ?? item?.num, item?.text ?? item?.clue];
+      line(
+        body,
+        (id != null ? 'I-' + String(id).padStart(3, '0') + ' · ' : '') +
+          (text ?? ''),
+      );
+    }
+  }
   if (state.count) {
     button(body, r.enabled ? '暂停此卡' : '启用此卡', () => {
       if (confirm('确认更改此卡状态？暂停后原设备将退出。'))
@@ -506,6 +548,14 @@ function settings() {
     for (const [k, v] of items) s.add(new Option(v, k, false, k === value));
     return s;
   };
+  const variant = select(
+    'V3.1 积分池方案',
+    [
+      ['C15', 'C15 · 15% 安慰池（默认）'],
+      ['A', 'A · 无安慰池（纯死池 0 分）'],
+    ],
+    getV3Variant(),
+  );
   const mode = select(
     '计分组合',
     [
@@ -515,7 +565,20 @@ function settings() {
     ],
     state.mode,
   );
-  const duration = input(body, '全场时长（分钟，正式场建议 60）', state.duration, 10, 180);
+  const duration = input(
+    body,
+    '全场时长（分钟，10–180，默认 60）',
+    state.duration ?? 60,
+    10,
+    180,
+  );
+  const briefingInput = input(
+    body,
+    '规则讲解时长（分钟，0–30，默认 5）',
+    getBriefingMinutes(),
+    0,
+    30,
+  );
   const extended = select(
     '分裂密码',
     [
@@ -524,28 +587,35 @@ function settings() {
     ],
     state.extended,
   );
-  const toggles = Object.entries(games).filter(([k]) => k !== 'common' || Object.hasOwn(state.timers, k)).map(([k, v]) => {
-    const x = el(el(body, 'label', v + '　'), 'input');
-    x.type = 'checkbox';
-    x.checked = rules.games.includes(k);
-    return [k, x];
-  });
+  const toggles = Object.entries(games)
+    .filter(([k]) => k !== 'common' || Object.hasOwn(state.timers, k))
+    .map(([k, v]) => {
+      const x = el(el(body, 'label', v + '　'), 'input');
+      x.type = 'checkbox';
+      x.checked = rules.games.includes(k);
+      return [k, x];
+    });
   const limits = [
     input(body, '联盟开始上限', rules.starts, 1, 99),
     input(body, '联盟成功上限', rules.wins, 1, 99),
-    input(body, '验证上限', rules.checks, 1, 99),
+    input(body, '个人验证上限（1–5，默认 3）', Math.min(5, Math.max(1, rules.checks ?? 3)), 1, 5),
   ];
   const version = state.version;
   write(
     body,
     '保存规则',
     () => {
-      if (![duration, ...limits].every((x) => x.reportValidity())) return;
+      if (![duration, briefingInput, ...limits].every((x) => x.reportValidity()))
+        return;
       const [starts, wins, checks] = limits.map((x) => x.valueAsNumber);
+      localStorage.setItem('pact-v3-variant', variant.value);
       run('rules', {
         mode: mode.value,
+        variant: variant.value,
         extended: extended.value === 'true',
         duration: duration.valueAsNumber,
+        briefing: briefingInput.valueAsNumber,
+        briefing_minutes: briefingInput.valueAsNumber,
         starts,
         wins,
         checks,
@@ -691,6 +761,221 @@ function station(root, l, full) {
       );
   });
 }
+async function generateV3World() {
+  if (!state || busy || offline || v3Generating) return;
+  const maxAttempts = 15;
+  v3Generating = true;
+  v3Progress = `生成中…（第 1/${maxAttempts} 次尝试）`;
+  render();
+  let lastRes = null;
+  const variant = getV3Variant();
+  const checks = state.monitor?.rules?.checks ?? 3;
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      v3Progress = `生成中…（第 ${attempt}/${maxAttempts} 次尝试）`;
+      render();
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const res = await api('admin', 'v3-generate', {
+        sessionId: state.id,
+        seed,
+        variant,
+        checks,
+      });
+      lastRes = res;
+      if (res.passed) {
+        v3State = {
+          sessionId: state.id,
+          passed: true,
+          seed: res.seed ?? seed,
+          roster_hash: res.roster_hash ?? res.preview?.roster_hash ?? null,
+          roster_n: res.preview?.roster_n ?? res.roster_n ?? null,
+          variant: res.preview?.variant ?? variant,
+          audit: res.audit ?? null,
+          preview: res.preview ?? null,
+          attempts: attempt,
+        };
+        flash = `本场 V3.1 世界与情报已生成（第 ${attempt} 次尝试通过审计）`;
+        setTimeout(() => (flash = ''), 4500);
+        await refresh();
+        return;
+      }
+      if (!res.retryable) {
+        v3State = {
+          sessionId: state.id,
+          passed: false,
+          seed: res.seed ?? seed,
+          audit: res.audit ?? null,
+          preview: res.preview ?? null,
+          error: res.error || '生成未通过防泄露审计',
+          attempts: attempt,
+        };
+        flash = v3State.error;
+        setTimeout(() => (flash = ''), 4500);
+        return;
+      }
+    }
+    v3State = {
+      sessionId: state.id,
+      passed: false,
+      seed: lastRes?.seed ?? null,
+      audit: lastRes?.audit ?? null,
+      preview: lastRes?.preview ?? null,
+      error: `连续 ${maxAttempts} 次尝试未找到通过防泄露审计的世界，请重试。`,
+      attempts: maxAttempts,
+    };
+    flash = v3State.error;
+    setTimeout(() => (flash = ''), 4500);
+  } catch (e) {
+    if (e.cause === 403) {
+      logout('请使用专属链接打开');
+      return;
+    }
+    v3State = {
+      sessionId: state.id,
+      passed: false,
+      error: '生成失败，请检查网络连接后重试。',
+    };
+    flash = v3State.error;
+    setTimeout(() => (flash = ''), 4500);
+  } finally {
+    v3Generating = false;
+    v3Progress = '';
+    if (state) render();
+  }
+}
+function activeV3Draft() {
+  const local = v3State && v3State.sessionId === state?.id ? v3State : null;
+  const server = state?.v3Draft || state?.v3 || null;
+  if (!local && !server) return null;
+  return {
+    passed: local?.passed ?? (server?.leakage_audit?.passed ?? server?.passed ?? false),
+    seed: local?.seed ?? server?.generator_seed ?? server?.seed ?? null,
+    roster_hash: local?.roster_hash ?? server?.roster_hash ?? null,
+    roster_n: local?.roster_n ?? server?.roster_n ?? null,
+    variant:
+      local?.variant ??
+      server?.config_params?.variant ??
+      server?.variant ??
+      getV3Variant(),
+    audit: local?.audit ?? server?.leakage_audit ?? server?.audit ?? null,
+    preview: local?.preview ?? server?.preview ?? server ?? null,
+    attempts: local?.attempts ?? null,
+    error: local?.error ?? null,
+  };
+}
+function renderV3Preview(box, n, formal) {
+  const draft = activeV3Draft();
+  const currentHash = state.rosterHash ?? state.roster_hash ?? null;
+  const drifted = Boolean(
+    draft &&
+      draft.passed &&
+      ((currentHash && draft.roster_hash && currentHash !== draft.roster_hash) ||
+        state.v3Draft?.roster_drifted === true ||
+        state.v3Draft?.rosterDrifted === true ||
+        (draft.roster_n != null && draft.roster_n !== n)),
+  );
+  const v3Box = el(box, 'div', null, 'v3-panel');
+  const genRow = actions(v3Box);
+  const genBtn = write(
+    genRow,
+    v3Generating ? v3Progress : draft?.passed ? '重新生成/预览世界与情报' : '生成/预览本场世界与情报',
+    generateV3World,
+    draft?.passed && !drifted ? 'secondary' : '',
+  );
+  if (!formal || v3Generating) {
+    genBtn.dataset.locked = '1';
+    genBtn.disabled = true;
+  }
+  if (drifted) {
+    el(
+      v3Box,
+      'p',
+      '⚠ 警告：当前名单、资源或愿望已发生变动（roster_hash 不一致），请重新点击「生成/预览本场世界与情报」后再开场。',
+      'v3-warning',
+    );
+  }
+  if (!draft) {
+    if (formal)
+      line(
+        v3Box,
+        '正式开场前请先生成并预览本场 V3.1 世界与情报（自动重试最多 15 次以适配 Workers 免费版 10ms CPU 限制）。',
+      );
+    return { ready: false, drifted: false };
+  }
+  const detailsEl = el(v3Box, 'details', null, 'v3-preview');
+  if (!draft.passed || drifted) detailsEl.open = true;
+  const sum = el(detailsEl, 'summary');
+  el(sum, 'span', '本场 V3.1 世界与情报预览（仅主持人可见）');
+  el(
+    sum,
+    'span',
+    draft.passed ? '审计 PASS' : '审计 FAIL',
+    'v3-badge ' + (draft.passed ? 'pass' : 'fail'),
+  );
+  if (draft.error) el(detailsEl, 'p', draft.error, 'v3-warning');
+  const pv = draft.preview || {};
+  const audit = draft.audit || pv.leakage_audit || {};
+  const variantLabel =
+    draft.variant === 'A'
+      ? 'A · 无安慰池（死池 0 分）'
+      : 'C15 · 15% 安慰池（死池保底、无愿望 +2）';
+  line(
+    detailsEl,
+    `方案：${variantLabel} · 人数 ${draft.roster_n ?? n} · 种子 ${draft.seed ?? '—'}` +
+      (draft.attempts ? ` · 第 ${draft.attempts} 次通过` : '') +
+      (draft.roster_hash ? ` · hash ${String(draft.roster_hash).slice(0, 8)}` : ''),
+  );
+  const t1Total =
+    pv.tier1_count ??
+    pv.tier1Count ??
+    (Array.isArray(pv.tier1_clues) ? pv.tier1_clues.length : null);
+  const t1Pool = pv.tier1_pool_hints ?? pv.tier1PoolHints ?? null;
+  const t1Table = pv.tier1_table_info ?? pv.tier1TableInfo ?? null;
+  const t2Total =
+    pv.tier2_count ??
+    pv.tier2Count ??
+    (Array.isArray(pv.tier2_clues) ? pv.tier2_clues.length : null);
+  const t2True = pv.tier2_true ?? pv.tier2True ?? (t2Total != null ? t2Total / 2 : null);
+  const t2False = pv.tier2_false ?? pv.tier2False ?? (t2Total != null ? t2Total / 2 : null);
+  if (t1Total != null || t2Total != null) {
+    const t1Str =
+      t1Total != null
+        ? `Tier-1 专属情报 ${t1Total} 条` +
+          (t1Pool != null && t1Table != null ? `（池提示 ${t1Pool} + 桌面信息 ${t1Table}）` : '')
+        : '';
+    const t2Str =
+      t2Total != null
+        ? `Tier-2 秘密情报 ${t2Total} 条` +
+          (t2True != null && t2False != null ? `（真 ${t2True} / 假 ${t2False}）` : '')
+        : '';
+    line(detailsEl, [t1Str, t2Str].filter(Boolean).join('　·　'));
+  }
+  const auditParts = [];
+  if (audit.best_tri != null)
+    auditParts.push(`best_tri ${(Number(audit.best_tri) * 100).toFixed(1)}%`);
+  if (audit.alive_triples != null)
+    auditParts.push(`alive_tri ${(Number(audit.alive_triples) * 100).toFixed(1)}%`);
+  if (audit.alive_pairs != null)
+    auditParts.push(`alive_pair ${(Number(audit.alive_pairs) * 100).toFixed(1)}%`);
+  if (audit.m1_size != null) auditParts.push(`|M1|=${audit.m1_size}`);
+  if (audit.cpu_ms != null) auditParts.push(`CPU ${Number(audit.cpu_ms).toFixed(1)}ms`);
+  if (auditParts.length) line(detailsEl, '防泄露指标：' + auditParts.join(' · '));
+
+  const pools = Array.isArray(pv.pools) ? pv.pools : [];
+  if (pools.length) {
+    const alive = pools.filter((p) => p.alive);
+    const dead = pools.filter((p) => !p.alive);
+    const fmt = (p) =>
+      `${p.key || (p.resources || []).join('+')} (${p.points}分${p.consolation ? '·安慰池' : ''})`;
+    if (alive.length)
+      line(detailsEl, `活跃组合（${alive.length}）：` + alive.map(fmt).join('、'));
+    if (dead.length)
+      line(detailsEl, `非活跃组合（${dead.length}）：` + dead.map(fmt).join('、'));
+  } else if (Array.isArray(pv.active_combos) && pv.active_combos.length) {
+    line(detailsEl, '活跃组合：' + pv.active_combos.join('、'));
+  }
+  return { ready: Boolean(draft.passed && !drifted), drifted };
+}
 function overview() {
   const people = state.people,
     entered = people.filter((p) => p.entered),
@@ -713,7 +998,7 @@ function overview() {
   el(
     box,
     'small',
-    '场次控制　/　' + state.duration + ' 分钟　·　组合 A–' + state.mode,
+    `场次控制　/　${state.duration} 分钟（讲解 ${getBriefingMinutes()} 分钟）　·　方案 ${getV3Variant()}`,
   );
   el(
     box,
@@ -781,14 +1066,33 @@ function overview() {
     if (!state.admission) write(box, '开放入场', () => run('open'), '');
     else {
       const n = state.attendance ?? entered.length;
-      const formal = n >= 20 && n <= 40;
-      line(box, formal
-        ? `正式场 · 冻结 ${n} 人 · 每盟最多 ${n === 40 ? 5 : n >= 30 ? 4 : 3} 人`
-        : `已入场 ${n} 人 · 正式场须有 20–40 人`);
-      write(box, formal ? '开始正式场' : '开始试玩', () => {
-        if (confirm(formal ? `冻结当前 ${n} 人名单并开始正式场？` : '开始试玩？'))
-          run('start', { mode: formal ? 'formal' : 'practice' });
-      }, '');
+      const formal = n >= 10 && n <= 40;
+      line(
+        box,
+        formal
+          ? `正式场 · 冻结 ${n} 人 · 每盟最多 ${n === 40 ? 5 : n >= 30 ? 4 : 3} 人`
+          : `已入场 ${n} 人 · 正式场须有 10–40 人`,
+      );
+      const { ready, drifted } = renderV3Preview(box, n, formal);
+      const startBtn = write(
+        box,
+        formal ? '冻结并开始正式场' : '开始试玩',
+        () => {
+          if (
+            confirm(
+              formal
+                ? `冻结当前 ${n} 人名单与 V3.1 世界草稿并开始正式场？`
+                : '开始试玩？',
+            )
+          )
+            run('start', { mode: formal ? 'formal' : 'practice' });
+        },
+        '',
+      );
+      if (formal && (!ready || drifted)) {
+        startBtn.dataset.locked = '1';
+        startBtn.disabled = true;
+      }
     }
   }
   else if (active) {
@@ -922,7 +1226,59 @@ const opsText = {
   score: '调整积分',
   cancelRound: '取消挑战',
   dissolve: '解散联盟',
+  saveV3Draft: '生成V3.1世界草稿',
 };
+function csvEscape(v) {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function exportResultsCsv() {
+  const rows = state.results || [];
+  const peopleByN = new Map((state.people || []).map((p) => [p.n, p]));
+  const header = [
+    '名次',
+    '玩家编号',
+    '姓名备注',
+    '资源',
+    '联盟组合',
+    '联盟分',
+    '愿望分',
+    '验证净分',
+    '主持人调整',
+    '总分',
+  ];
+  const lines = [header.map(csvEscape).join(',')];
+  for (const r of rows) {
+    const p = peopleByN.get(r.player);
+    lines.push(
+      [
+        r.rank_no ?? '',
+        code(r.player),
+        p?.note ?? '',
+        p?.resource ?? '',
+        r.combination ?? '',
+        Number(r.alliance ?? 0).toFixed(2),
+        r.wish_points ?? 0,
+        r.verification ?? 0,
+        r.adjustment ?? 0,
+        Number(r.total ?? 0).toFixed(2),
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], {
+    type: 'text/csv;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `圣诞密约-成绩-${state.id.slice(0, 6)}.csv`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function render() {
   if (!state) return;
   dirtyView = false;
@@ -942,7 +1298,33 @@ function render() {
   const people = state.people || [],
     m = state.monitor;
   if (page === 0) overview();
-  if (page === 8) button(view, '打开挑战测试中心', () => openSandbox({timers:state.timers, extended:state.extended}), '');
+  if (page === 8) {
+    const grid = el(view, 'div', null, 'test-grid');
+    const soloCard = el(grid, 'section');
+    el(soloCard, 'h2', '单人 6 款小游戏直测');
+    line(
+      soloCard,
+      '无需开房，在本机直接体验全部 6 款挑战（分裂密码、默契排列、礼物接力、共同图案、Emoji找不同、扑克牌记忆），默认沿用本场计时与规则设置。',
+    );
+    button(
+      soloCard,
+      '进入单人 6 游戏直测',
+      () => openPractice('admin', { timers: state.timers, extended: state.extended }),
+      '',
+    );
+    const multiCard = el(grid, 'section');
+    el(multiCard, 'h2', '多人手机沙盒彩排');
+    line(
+      multiCard,
+      '生成独立临时测试房间与二维码，支持多部手机扫码联机彩排，与正式场数据完全隔离，测试结束后一键删除。',
+    );
+    button(
+      multiCard,
+      '打开多人沙盒彩排',
+      () => openSandbox({ timers: state.timers, extended: state.extended }),
+      'secondary',
+    );
+  }
   if (page === 1)
     table(
       ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],
@@ -1085,11 +1467,14 @@ function render() {
         ]),
     );
   if (page === 6) {
+    const bar = el(view, 'div', null, 'row');
     el(
-      view,
+      bar,
       'h2',
       locked() ? '最终结果 · 仅主持人可见' : '即时估分 · 尚未结算',
     );
+    const exportBtn = button(bar, '导出赛后成绩 (CSV)', exportResultsCsv, '');
+    exportBtn.disabled = !(state.results && state.results.length);
     table(
       ['名次', '玩家', '联盟', '愿望', '验证', '调整', '总分', '操作'],
       (state.results || [])
