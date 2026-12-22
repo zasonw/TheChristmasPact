@@ -194,7 +194,7 @@ as $$
     from pact_admin.rounds
     where sid = game and team is not null
       and not demo and state = 'won' and item is not null
-      and not (members && returned)
+      and (not (members && returned) or not exists(select from pact_admin.sessions s where s.id = game and s.content_version = '3.0'))
   ), used as (
     select count(*)::int n from history where members = members_now
   )
@@ -643,12 +643,21 @@ begin
     if (data ->> 'epoch') is distinct from (select count(*)::text from rounds where sid = s.id and members = group_ids and not demo and began is not null) then
       return '{"error":"请刷新礼盒"}';
     end if;
-    insert into team_member_draws(sid, members, game)
-    select s.id, group_ids, v
-    from jsonb_array_elements_text(cfg -> 'games') v
-    where v in ('split','order','relay','common') and (v <> 'common' or cardinality(group_ids) <= 5)
-    order by random() limit 1
-    on conflict (sid, members) do nothing;
+    with picked as (
+      select v as game
+      from jsonb_array_elements_text(cfg -> 'games') v
+      where v in ('split','order','relay','common') and (v <> 'common' or cardinality(group_ids) <= 5)
+      order by random() limit 1
+    ), ins_members as (
+      insert into team_member_draws(sid, members, game)
+      select s.id, group_ids, game from picked
+      on conflict (sid, members) do nothing
+      returning game
+    )
+    insert into team_draws(sid, team, kind)
+    select s.id, p.team, coalesce((select game from ins_members), (select game from team_member_draws where sid = s.id and members = group_ids))
+    where coalesce((select game from ins_members), (select game from team_member_draws where sid = s.id and members = group_ids)) is not null
+    on conflict (sid, team) do nothing;
   elsif op = 'invite' then
     target := (data ->> 'n')::int;
     if cap is not null and (cardinality(group_ids) >= cap or not coalesce(target = any(s.pact29_roster), false)) then
@@ -708,7 +717,8 @@ begin
     update identities set team = new_team where sid = s.id and n = target;
   elsif op = 'open' then
     if pact_admin.is_modern_version(s.content_version) and k in ('split','order','relay','common')
-      and not exists(select from team_member_draws where sid = s.id and members = group_ids and game = k) then
+      and not exists(select from team_member_draws where sid = s.id and members = group_ids and game = k)
+      and not exists(select from team_draws where sid = s.id and team = p.team and kind = k) then
       return '{"error":"请先打开联盟礼盒"}';
     end if;
     start_time := t + interval '3 seconds';
@@ -964,7 +974,10 @@ begin
       'session', s.id,
       'modern', pact_admin.is_modern_version(s.content_version),
       'paused', s.paused_at,
-      'gift', (select game from team_member_draws where sid = s.id and members = group_ids),
+      'gift', coalesce(
+        (select game from team_member_draws where sid = s.id and members = group_ids),
+        (select kind from team_draws where sid = s.id and team = p.team)
+      ),
       'epoch', (select count(*) from rounds where sid = s.id and members = group_ids and not demo and began is not null),
       'rules', cfg,
       'title', s.title,
@@ -1083,15 +1096,20 @@ begin
     if op = 'status' and game.content_version is not null
       and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= moment(game) then
       result := result || jsonb_build_object('final', (
-        select (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
-          'wish', player.wish,
-          'consolation', exists(
-            select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
-            where snap.sid = game.id and snap.status = 'frozen'
-              and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
-              and coalesce((pl ->> 'consolation')::boolean, false)
-          )
-        )
+        select case
+          when game.content_version = '3.0' then
+            (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
+              'wish', player.wish,
+              'consolation', exists(
+                select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
+                where snap.sid = game.id and snap.status = 'frozen'
+                  and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
+                  and coalesce((pl ->> 'consolation')::boolean, false)
+              )
+            )
+          else
+            to_jsonb(scores) - 'rank_no' - 'wish_points'
+        end
         from final_scores(game.id) scores where scores.player = player.n
       ));
     end if;
@@ -1155,15 +1173,20 @@ begin
     if game.content_version is not null
       and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= moment(game) then
       result := result || jsonb_build_object('final', (
-        select (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
-          'wish', player.wish,
-          'consolation', exists(
-            select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
-            where snap.sid = game.id and snap.status = 'frozen'
-              and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
-              and coalesce((pl ->> 'consolation')::boolean, false)
-          )
-        )
+        select case
+          when game.content_version = '3.0' then
+            (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
+              'wish', player.wish,
+              'consolation', exists(
+                select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
+                where snap.sid = game.id and snap.status = 'frozen'
+                  and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
+                  and coalesce((pl ->> 'consolation')::boolean, false)
+              )
+            )
+          else
+            to_jsonb(scores) - 'rank_no' - 'wish_points'
+        end
         from final_scores(game.id) scores where scores.player = player.n
       ));
     end if;
@@ -1810,7 +1833,10 @@ begin
     else
       if op = 'setRoster' and slot > 40 then raise exception 'Too many'; end if;
       if op = 'init' and jsonb_array_length(p -> 'cards') > 24 then raise exception 'Use expansion'; end if;
-      if op = 'start' and p ->> 'mode' = 'formal' and attendance not between 10 and 40 then
+      if op = 'start' and p ->> 'mode' = 'formal' and (
+        ((g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) and attendance not between 10 and 40)
+        or (not (g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) and attendance not between 20 and 40)
+      ) then
         return access_error('FORMAL_ATTENDANCE', 409);
       end if;
       if op = 'configure' and pact_admin.is_modern_version(g.content_version) then raise exception 'Use rules'; end if;
