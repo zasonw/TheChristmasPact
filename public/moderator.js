@@ -1561,7 +1561,6 @@ function render() {
     x.scrollLeft,
     x.scrollTop,
   ]);
-  $('title').textContent = state.title + ' · ' + state.id.slice(0, 6);
   $('heading').textContent = tabs[page];
   $('tools').hidden = ![1, 2, 5, 6, 7].includes(page);
   $('absentLabel').hidden = page !== 1;
