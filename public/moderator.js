@@ -366,7 +366,7 @@ function person(r) {
     () => run('note', { n: r.n, note: note.value.trim() }),
     '',
   );
-  line(body, r.resource + ' · ' + r.wish);
+  line(body, String(r.resource || '').replaceAll('星星', '雪花') + ' · ' + String(r.wish || '').replaceAll('星星', '雪花'));
   const startClue = r.startingClue ?? r.starting_clue;
   if (startClue) {
     el(body, 'p', '专属情报（100% 真实）· ' + startClue, 'clue-starting');
@@ -1075,8 +1075,9 @@ function overview() {
   }
   const row = actions(box);
   if (!state.start) {
-    const distribution = ['礼物', '星星', '糖果', '贺卡'].map(resource =>
-      resource + ' ' + people.filter(p => p.enabled && p.resource === resource).length);
+    const normRes = (r) => (r === '星星' ? '雪花' : r);
+    const distribution = ['礼物', '雪花', '糖果', '贺卡'].map(resource =>
+      resource + ' ' + people.filter(p => p.enabled && normRes(p.resource) === resource).length);
     line(box, '启用卡片 · ' + distribution.join(' · '));
     if (state.count) write(row, '本场人数', editRoster);
     if (!state.admission && state.count >= 24 && state.count < 40) {
@@ -1278,7 +1279,7 @@ const opsText = {
   dissolve: '解散联盟',
   saveV3Draft: '生成V3.1世界草稿',
 };
-const BALANCED_RESOURCES = ['礼物', '星星', '糖果', '贺卡'];
+const BALANCED_RESOURCES = ['礼物', '雪花', '糖果', '贺卡'];
 let balancedTarget = 20;
 function computeBalancedPlan(people, targetN) {
   const n = Math.min(40, Math.max(10, Math.floor(targetN)));
@@ -1290,7 +1291,7 @@ function computeBalancedPlan(people, targetN) {
   const byRes = new Map(BALANCED_RESOURCES.map((r) => [r, []]));
   const extra = [];
   for (const p of people) {
-    const bucket = byRes.get(p.resource);
+    const bucket = byRes.get(p.resource === '星星' ? '雪花' : p.resource);
     if (bucket) bucket.push(p);
     else extra.push(p);
   }
@@ -1314,9 +1315,11 @@ function computeBalancedPlan(people, targetN) {
     if (chosen.size >= n) break;
     chosen.add(p.n);
   }
+  const normRes = (r) => (r === '星星' ? '雪花' : r);
   const split = Object.fromEntries(BALANCED_RESOURCES.map((r) => [r, 0]));
   for (const p of people) {
-    if (chosen.has(p.n) && Object.hasOwn(split, p.resource)) split[p.resource]++;
+    const r = normRes(p.resource);
+    if (chosen.has(p.n) && Object.hasOwn(split, r)) split[r]++;
   }
   const changes = people
     .filter((p) => chosen.has(p.n) !== Boolean(p.enabled))
@@ -1324,7 +1327,7 @@ function computeBalancedPlan(people, targetN) {
       n: p.n,
       enabled: chosen.has(p.n),
       entered: Boolean(p.entered),
-      resource: p.resource,
+      resource: normRes(p.resource),
     }));
   const disabledEntered = changes.filter((c) => !c.enabled && c.entered);
   return { targetN: n, quotas, split, chosen, changes, disabledEntered };
@@ -1450,7 +1453,8 @@ function renderBalancedEnableBar(people) {
   for (const p of people) {
     if (p.enabled) {
       curEnabled++;
-      if (Object.hasOwn(curSplit, p.resource)) curSplit[p.resource]++;
+      const r = p.resource === '星星' ? '雪花' : p.resource;
+      if (Object.hasOwn(curSplit, r)) curSplit[r]++;
     }
   }
   el(head, 'small', `当前已启用 ${curEnabled} 张 · ${formatSplit(curSplit)}`);
@@ -1526,7 +1530,7 @@ function exportResultsCsv() {
         r.rank_no ?? '',
         code(r.player),
         p?.note ?? '',
-        p?.resource ?? '',
+        (p?.resource === '星星' ? '雪花' : p?.resource) ?? '',
         r.combination ?? '',
         Number(r.alliance ?? 0).toFixed(2),
         r.wish_points ?? 0,
@@ -1599,17 +1603,17 @@ function render() {
   if (page === 1) {
     renderBalancedEnableBar(people);
     table(
-      ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],
+      ['玩家编号', '姓名／备注', '身份', '状态', '联盟', '验证净分', '操作'],
       people
         .filter(
           (r) =>
-            match(name(r.n), r.resource) &&
+            match(name(r.n), r.resource === '星星' ? '雪花' : r.resource) &&
             (!$('absent').checked || !r.entered),
         )
         .map((r) => [
           code(r.n),
           (td) => edit(td, r),
-          r.resource,
+          r.resource === '星星' ? '雪花' : r.resource,
           !r.enabled
             ? '已停用'
             : !r.entered

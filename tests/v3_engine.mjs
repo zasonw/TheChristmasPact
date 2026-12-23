@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ENGINE_PATH = path.resolve(__dirname, '../v3/engine.js');
 
-const RES_LIST = ['礼物', '星星', '糖果', '贺卡'];
+const RES_LIST = ['礼物', '雪花', '糖果', '贺卡'];
 const DIRECT_FAMS = new Set([
   'alive_dead', 'exact_val', 'ranked', 'alive_thresh',
   'cmp_alive', 'pair_liveness', 'resource_stats', 'global_val',
@@ -155,6 +155,10 @@ for (const n of testNs) {
       assert.notEqual(spreadMatch[1], spreadMatch[2], `Trivial equal spread clue @ N=${n}: ${h.clue}`);
     }
     assert.ok(h.clue.endsWith('。'), `Tier-1 clue should end with 。 @ N=${n}: ${h.clue}`);
+    assert.ok(!h.clue.includes('星星'), `Legacy 星星 leaked in Tier-1 @ N=${n}: ${h.clue}`);
+  }
+  for (const p of snapshot.pools) {
+    assert.ok(!p.resources.includes('星星'), `Legacy 星星 leaked in pool @ N=${n}`);
   }
   for (const h of poolHints) {
     if (h.predicate.fam === 'cmp_alive_pair') {
@@ -195,6 +199,7 @@ for (const n of testNs) {
     assert.ok(!c.clue.includes('拥有主奖池'), `Old clunky wording in Tier-2: ${c.clue}`);
     assert.ok(!c.clue.includes('均没有主奖池'), `Old clunky wording in Tier-2: ${c.clue}`);
     assert.ok(c.clue.endsWith('。'), `Tier-2 clue should end with 。: ${c.clue}`);
+    assert.ok(!c.clue.includes('星星'), `Legacy 星星 leaked in Tier-2: ${c.clue}`);
     assert.equal(c.truth, Boolean(c.decoy_mask & 8));
     if (c.decoy_mask & 8) worldSup[0]++;
     if (c.decoy_mask & 4) worldSup[1]++;
@@ -239,7 +244,7 @@ const coldOut = execFileSync(
       const t0 = performance.now();
       const { generateV3Attempt } = await import(${JSON.stringify('file://' + ENGINE_PATH)});
       const tImp = performance.now();
-      const resList = ['礼物', '星星', '糖果', '贺卡'];
+      const resList = ['礼物', '雪花', '糖果', '贺卡'];
       const roster = Array.from({ length: 20 }, (_, i) => ({ player_no: i + 1, resource: resList[i % 4], wish: resList[(i + 1) % 4] }));
       const r = generateV3Attempt({ roster, seed: 'fresh-cold-n20', variant: 'C15', checks: 3 });
       const tEnd = performance.now();
@@ -251,7 +256,7 @@ const coldOut = execFileSync(
 const coldStats = JSON.parse(coldOut);
 const coldDirectStr = coldStats.directShare === null ? 'n/a' : `${(coldStats.directShare * 100).toFixed(1)}%`;
 console.log(`[BENCH-COLD] Fresh import + first call @ N=20: import=${coldStats.importMs}ms, firstCall=${coldStats.coldCallMs}ms, auditCpu=${coldStats.cpuMs}ms, passed=${coldStats.passed}, direct=${coldDirectStr}`);
-assert.equal(coldStats.passed, true, 'Cold-start benchmark seed should produce a passing snapshot');
+  assert.equal(coldStats.passed, true, 'Cold-start benchmark seed should produce a passing snapshot');
 
 const benchRoster = makeRoster(30);
 const times = [];

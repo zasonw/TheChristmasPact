@@ -15,6 +15,15 @@ as $$
   select coalesce(v in ('2.7', '3.0'), false)
 $$;
 
+create or replace function pact_admin.v3_resource_name(res text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when res = '星星' then '雪花' else res end
+$$;
+
 create or replace function pact_admin.compute_roster_hash(g uuid)
 returns text
 language sql
@@ -26,7 +35,7 @@ as $$
       pg_catalog.convert_to(
         coalesce((
           select pg_catalog.string_agg(
-            i.n::text || ':' || coalesce(i.resource, '') || ':' || coalesce(i.wish_target, i.wish, ''),
+            i.n::text || ':' || coalesce(pact_admin.v3_resource_name(i.resource), '') || ':' || coalesce(pact_admin.v3_resource_name(coalesce(i.wish_target, i.wish)), ''),
             E'\n'
             order by i.n
           )
@@ -289,6 +298,9 @@ begin
   target := card ->> 2;
   if target = res then target := card ->> 0; end if;
   if ver = '3.0' then
+    res := pact_admin.v3_resource_name(res);
+    target := pact_admin.v3_resource_name(target);
+    if target = res then target := pact_admin.v3_resource_name(card ->> 0); end if;
     update identities
       set first_clue = null, resource = res, wish_target = target,
           wish = '最终有效联盟中有持有「' || target || '」的队友'
@@ -343,7 +355,7 @@ with enrolled as (
       else (i.admitted or i.credential is not null or not exists(select from cards))
     end
 ), teams as (
-  select team, jsonb_agg(distinct resource) as resources
+  select team, jsonb_agg(distinct pact_admin.v3_resource_name(resource)) as resources
   from enrolled
   group by team
 ), pools as (
@@ -367,7 +379,8 @@ with enrolled as (
       0
     ) as a,
     case
-      when p.label is not null and p.alive and t.resources ? i.wish_target and i.resource <> i.wish_target
+      when p.label is not null and p.alive and t.resources ? pact_admin.v3_resource_name(i.wish_target)
+           and pact_admin.v3_resource_name(i.resource) <> pact_admin.v3_resource_name(i.wish_target)
         then 2
       else 0
     end as w,
@@ -521,6 +534,15 @@ begin
     c -> 'predicate',
     (c ->> 'decoy_mask')::int
   from jsonb_array_elements(snap.tier2_clues) c;
+
+  update identities
+  set resource = pact_admin.v3_resource_name(resource),
+      wish_target = pact_admin.v3_resource_name(wish_target),
+      wish = case
+        when wish_target in ('星星', '雪花') then '最终有效联盟中有持有「雪花」的队友'
+        else wish
+      end
+  where sid = g and (resource = '星星' or wish_target = '星星');
 
   update sessions
   set content_version = '3.0',
@@ -1016,14 +1038,14 @@ begin
       'now', t,
       'active', active,
       'stop', stop_at,
-      'resource', p.resource,
+      'resource', case when s.content_version = '3.0' then pact_admin.v3_resource_name(p.resource) else p.resource end,
       'members', group_ids,
       'allianceLimit', cap,
       'allianceRemaining', remaining,
       'allianceReward', batch_size,
       'teamInfo', (
         select jsonb_agg(jsonb_build_array(
-          n, resource,
+          n, case when s.content_version = '3.0' then pact_admin.v3_resource_name(resource) else resource end,
           exists(select from rounds where sid = s.id and n = any(members) and state = 'playing'),
           (select count(*) from rounds where sid = s.id and n = any(members) and not n = any(returned) and team is not null and not demo and began is not null),
           (select count(*) from rounds where sid = s.id and n = any(members) and not n = any(returned) and team is not null and not demo and state = 'won')
@@ -1529,9 +1551,9 @@ begin
       'roster', coalesce((
         select jsonb_agg(jsonb_build_object(
           'n', i.n,
-          'resource', i.resource,
-          'wish', coalesce(i.wish_target, i.wish, ''),
-          'wish_target', coalesce(i.wish_target, '')
+          'resource', pact_admin.v3_resource_name(i.resource),
+          'wish', pact_admin.v3_resource_name(coalesce(i.wish_target, i.wish, '')),
+          'wish_target', pact_admin.v3_resource_name(coalesce(i.wish_target, ''))
         ) order by i.n)
         from identities i
         left join cards c using(n)
@@ -2012,6 +2034,7 @@ end $$;
 
 -- 11. Lock down all new/updated internal functions.
 revoke all on function
+  pact_admin.v3_resource_name(text),
   pact_admin.is_modern_version(text),
   pact_admin.compute_roster_hash(uuid),
   pact_admin.station_lock_state(pact_admin.sessions, timestamptz),

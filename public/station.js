@@ -111,7 +111,7 @@ function menu() {
     );
     const gifts = add('div', '');
     gifts.className = 'gifts';
-    for (const label of ['雪花', '松枝']) {
+    for (const label of ['驯鹿', '松枝']) {
       const b = add('button', '🎁', gifts);
       add('span', label, b);
       b.onclick = () => sync('pick', { label });

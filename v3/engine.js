@@ -2,8 +2,8 @@
 // Zero external dependencies; factorized (P x T) bitmask engine for Cloudflare Workers Free (10ms CPU).
 
 export const RESOURCES = ['G', 'S', 'C', 'K'];
-export const RES_ZH = { G: '礼物', S: '星星', C: '糖果', K: '贺卡' };
-export const ZH_TO_RES = { 礼物: 'G', 星星: 'S', 糖果: 'C', 贺卡: 'K' };
+export const RES_ZH = { G: '礼物', S: '雪花', C: '糖果', K: '贺卡' };
+export const ZH_TO_RES = { 礼物: 'G', 雪花: 'S', 星星: 'S', 糖果: 'C', 贺卡: 'K' };
 
 export const PAIRS = ['GS', 'GC', 'GK', 'SC', 'SK', 'CK'];
 export const TRIS = ['GSC', 'GSK', 'GCK', 'SCK'];
@@ -179,11 +179,12 @@ export function sha256Hex(str) {
 }
 
 function normalizeRoster(roster) {
+  const mapRes = (v) => (v === '星星' ? '雪花' : v);
   return roster
     .map((r) => ({
       player_no: Number(r.player_no ?? r.n),
-      resource: String(r.resource ?? ''),
-      wish: String(r.wish ?? r.wish_target ?? ''),
+      resource: mapRes(String(r.resource ?? '')),
+      wish: mapRes(String(r.wish ?? r.wish_target ?? '')),
     }))
     .sort((a, b) => a.player_no - b.player_no);
 }
@@ -1239,12 +1240,12 @@ function renderT2Clue(op, a, b, scaledParam) {
 // Zero-prefix, zero-wish, zero-junk roster/card-zone clues (36–37 unique clues for any N in 10..40)
 function buildTableInfoClues(normRoster, rng) {
   const n = normRoster.length;
-  const resNames = ['礼物', '星星', '糖果', '贺卡'];
-  const cnt = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
-  const frontCnt = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
-  const backCnt = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
-  const oddCnt = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
-  const evenCnt = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
+  const resNames = ['礼物', '雪花', '糖果', '贺卡'];
+  const cnt = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
+  const frontCnt = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
+  const backCnt = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
+  const oddCnt = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
+  const evenCnt = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
 
   const mid = Math.floor(n / 2);
   const p1 = normRoster[0].player_no;
@@ -1335,7 +1336,7 @@ function buildTableInfoClues(normRoster, rng) {
     });
   }
   // 8. Resource spread — emitted ONLY when max !== min (0 or 1)
-  const resVals = [cnt.礼物, cnt.星星, cnt.糖果, cnt.贺卡];
+  const resVals = [cnt.礼物, cnt.雪花, cnt.糖果, cnt.贺卡];
   const maxR = Math.max(...resVals);
   const minR = Math.min(...resVals);
   if (maxR > minR) {
@@ -1920,7 +1921,7 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 3 })
     if (alive) activeCombos.push(entry);
   }
 
-  const resDegrees = { 礼物: 0, 星星: 0, 糖果: 0, 贺卡: 0 };
+  const resDegrees = { 礼物: 0, 雪花: 0, 糖果: 0, 贺卡: 0 };
   for (const c of activeCombos) for (const r of c.resources) resDegrees[r]++;
 
   // 5. Build Tier-1 clues (K_t1 pool_hint + (N - K_t1) table_info — visually indistinguishable!)
