@@ -71,10 +71,24 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.ok((await redeem(cards[0].pin)).error);
   assert.ok((await control('init', { cards })).ok);
   assert.equal((await control('status')).people.length, 5);
-  await control('configure', {
+  const initial = await control('status');
+  assert.equal(initial.monitor.rules.checks, 5);
+  // Legacy configure accepts at most three checks. Exercise it separately
+  // from the current host's rules action, which supports five.
+  assert.ok((await control('configure', {
     duration: 28,
-    settings: (await control('status')).monitor.rules,
-  });
+    settings: { ...initial.monitor.rules, checks: 3 },
+  })).ok);
+  const configured = await control('status');
+  assert.equal(configured.duration, 28);
+  assert.equal(configured.monitor.rules.checks, 3);
+  assert.ok((await control('rules', {
+    version: configured.version,
+    duration: 28,
+    games: initial.monitor.rules.games,
+    extended: false,
+    checks: 5,
+  })).ok);
   assert.ok((await control('open')).ok);
   const resize = (n, expected) => control('setRoster', { n, expected });
   assert.ok((await resize(1, 5)).error);
@@ -140,6 +154,7 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   assert.equal(state.count, 5);
   assert.equal(state.people.length, 4);
   assert.equal(state.duration, 28);
+  assert.equal(state.monitor.rules.checks, 5);
   for (const k of ['1', '2']) {
     assert.equal((await call('station', k, 'status', {})).sessionId, reset.id);
     assert.ok(
