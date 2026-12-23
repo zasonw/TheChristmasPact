@@ -71,92 +71,234 @@ button:disabled { opacity: .6; cursor: wait; }
 #console:not([hidden]) + #message { position: sticky; bottom: 0; background: #10211f; color: #e6bd84; padding: .75rem; }
 
 /* Phone game */
-body.play:not(:has(#panel)){background:#0a201d;font:16px/1.5 "Noto Sans CJK SC",system-ui,sans-serif}
-#game{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-#game .gamebar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:14px;font-weight:600;background:#0a201d;min-height:40px;padding:8px 0}
-#game .gamebar strong,#timer{font-variant-numeric:tabular-nums;font-size:17px;color:#f6ce90}
+body.play:not(:has(#panel)){background:#0a201d;color:#f5eee0;font:16px/1.5 "Noto Sans CJK SC",system-ui,sans-serif;overflow-x:clip}
+body.play:not(:has(#panel)) main{box-sizing:border-box;width:100%;max-width:30rem;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body.play:not(:has(#panel)) #notice:empty{display:none}
+body.play:not(:has(#panel)) #notice:not(:empty){position:sticky;top:8px;z-index:5;margin:10px 0;padding:10px 14px;border:1px solid #9f804e;border-radius:12px;background:#292214;color:#f6ce90;font-size:14px;font-weight:600;line-height:1.45;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.28);overflow-wrap:anywhere}
+
+#game{padding-bottom:12px;min-width:0}
+#game .gamebar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px;font-weight:600;background:#0a201d;min-height:44px;padding:10px 0 8px;position:sticky;top:0;z-index:3;border-bottom:1px solid #1f3c35}
+#game .gamebar-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d4e4da}
+#game .gamebar-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+#game .gamebar strong,#timer{font-variant-numeric:tabular-nums;font-size:16px;color:#f6ce90}
+#timer{display:inline-block;margin:2px 0 10px}
+#game #warning{flex:1 0 100%;color:#f0c078;font-size:13px;font-weight:500;line-height:1.4}
 #warning:empty{display:none}
-#game section{position:relative;border-radius:16px;padding:16px;margin:8px 0;overflow-wrap:anywhere}
-#game h3{font-size:19px;margin:0 0 12px}
-#game p{margin:8px 0;color:#d4e4da}
-#game button{min-height:44px;border-radius:10px}
-#game button.help{position:absolute;right:10px;top:6px;font-size:14px;margin:0;padding:6px 8px;width:auto}
-#game nav{gap:8px;background:#102b26}
-#game .clues,#game .gifts{display:flex;gap:8px;margin:12px 0}
-#game .clues>div,#game .gifts button{flex:1;background:#21483e;border-radius:12px;text-align:center;color:#ead7b4;padding:10px 4px}
-#game .clues b,.number{display:block;font-size:36px;font-weight:650;color:#ffdd9e}
-#game .gifts button{font-size:32px}
-#game .gifts span{display:block;font-size:16px}
-#game input,#login input{font-size:16px;scroll-margin:92px}
-#game input.secret{font-size:22px;text-align:center;letter-spacing:.12em}
-#game .progress{font-size:14px;color:#95d9b5}
-#game .submit{margin:0;bottom:env(safe-area-inset-bottom)}
-@media(max-width:390px){.play main:has(#game){padding:0 12px}#game section{padding:14px 12px}#game .gamebar strong{font-size:15px}#game .gamebar{font-size:13px}}
+
+#game section{position:relative;border-radius:16px;border:1px solid #3f6359;background:#132a26;padding:16px;margin:12px 0;overflow-wrap:anywhere;min-width:0}
+#game section.banner-card{border-color:#9f804e;background:#1c332c}
+#game h2{font-size:20px;line-height:1.35;margin:6px 0 8px;color:#f5eee0}
+#game h3{font-size:18px;line-height:1.35;margin:0 0 10px;color:#e6bd84}
+#game p{margin:8px 0;color:#d4e4da;line-height:1.55}
+#game .meta-line{font-size:13px;color:#b4ccc1;line-height:1.55;margin:6px 0}
+#game .final-total{margin:8px 0;font-size:1.75rem;color:#f6ce90;font-variant-numeric:tabular-nums}
+
+#game button{min-height:44px;border-radius:10px;margin:0;font-weight:600;line-height:1.3;border:1px solid #e6bd84;background:#e6bd84;color:#0a201d;transition:opacity .15s ease,transform .1s ease}
+#game button:active:not(:disabled){opacity:.88;transform:translateY(1px)}
+#game button:disabled{opacity:.48;cursor:not-allowed}
+#game button.secondary{background:#183530;color:#f5eee0;border-color:#4b7267;margin:0}
+#game button.btn-subtle{background:transparent;color:#c7dcd2;border-color:#3f6359;font-weight:500}
+#game .rules-btn{min-height:44px;min-width:56px;padding:6px 12px;margin:0;font-size:14px;line-height:1;flex-shrink:0;white-space:nowrap}
+
+/* Section header & action layout helpers */
+.section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+#game .section-head h3{margin:0;flex:1 1 auto;min-width:0;line-height:1.35}
+#game button.help{position:static;flex-shrink:0;white-space:nowrap;margin:0;padding:8px 12px;min-height:44px;width:auto;font-size:13px;border-radius:10px;background:#183530;color:#e6bd84;border-color:#4b7267}
+
+.action-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.action-row > button{margin:0;flex:1 1 120px;min-width:0}
+.action-stack{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.action-stack > button{margin:0;width:100%}
+.card-footer-actions{margin-top:16px;padding-top:14px;border-top:1px solid #2b4b44}
+
+/* Bottom navigation */
+#game nav{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:4;display:flex;align-items:stretch;justify-content:center;gap:8px;padding:10px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#0e2420;border-top:1px solid #2f5148}
+#game nav button{flex:1 1 0;width:auto;min-width:0;margin:0;padding:8px 6px;font-size:15px;white-space:nowrap;background:#132a26;color:#d4e4da;border-color:#3f6359}
+#game nav button[aria-current="page"]{background:#e6bd84;color:#0a201d;border-color:#e6bd84;font-weight:700}
+
+/* Inputs & selects */
+#game input,#login input,#game select{display:block;box-sizing:border-box;width:100%;min-height:44px;font-size:16px;border:1px solid #4d7267;border-radius:10px;background:#0e221f;color:#f5eee0;padding:10px 12px;margin-top:6px;scroll-margin:92px}
+#game label{display:block;margin:12px 0 0;font-size:14px;color:#d4e4da;font-weight:500}
+#game input::placeholder,#login input::placeholder{color:#7f9c91}
+#game input.secret{font-size:22px;text-align:center;letter-spacing:.14em;font-variant-numeric:tabular-nums}
+#game .progress{font-size:14px;color:#86d4ad;font-weight:600;font-variant-numeric:tabular-nums}
+#game .submit{margin:12px 0 0;bottom:max(8px,env(safe-area-inset-bottom));width:100%;background:#e6bd84;color:#0a201d;border-color:#e6bd84;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+
+/* Status pills & badges */
+.status-pill,.intel-status,.countdown-pill,.code-pill,.self-tag,.unread-badge{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.status-pill,.intel-status{padding:4px 9px;border:1px solid #45685e;background:#183530;color:#c9ded4}
+.status-pill[data-tone="good"],.intel-status[data-tone="good"]{background:#153328;border-color:#3b7059;color:#8bd6b1}
+.status-pill[data-tone="warn"],.intel-status[data-tone="warn"]{background:#322818;border-color:#7d6034;color:#f2c67e}
+.intel-status[data-tone="rose"]{background:#352020;border-color:#7d4745;color:#eba19b}
+.countdown-pill{padding:4px 8px;border:1px solid #6e5936;background:#272013;color:#f6ce90;font-size:12px}
+.code-pill{padding:3px 8px;border-radius:7px;border:1px solid #4d7267;background:#21443c;color:#f6ce90;font-size:13px;font-weight:700;letter-spacing:.04em}
+.self-tag{padding:2px 6px;border-radius:6px;background:#e6bd84;color:#0a201d;font-size:11px;font-weight:700}
+.unread-badge{padding:2px 6px;border-radius:6px;background:#e6bd84;color:#0a201d;font-size:11px;font-weight:700}
+
+/* Home Player Identity Card */
+#game section.player-card{background:linear-gradient(180deg,#183530 0%,#132a26 100%);border:1px solid #3f6359;border-top:2px solid #e6bd84;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.player-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.player-code-badge{display:inline-flex;align-items:center;padding:4px 11px;border-radius:8px;background:#21443c;border:1px solid #52786d;color:#f6ce90;font-size:15px;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.player-hero{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.resource-emblem{width:56px;height:56px;flex-shrink:0;border-radius:14px;display:grid;place-items:center;font-size:28px;background:#21443c;border:1px solid #4d7267}
+.resource-emblem.sm{width:40px;height:40px;border-radius:10px;font-size:20px}
+.player-hero-text{min-width:0;flex:1 1 auto}
+#game .player-resource{margin:0;font-size:24px;font-weight:700;line-height:1.25;color:#f5eee0}
+#game .player-subtitle{margin:3px 0 0;font-size:13px;color:#b4ccc1}
+.player-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.stat-tile{padding:12px;border-radius:12px;background:#0f2420;border:1px solid #35584f;min-width:0}
+.stat-label{display:block;font-size:12px;color:#a7c0b5}
+.stat-value{display:block;margin-top:4px;font-size:20px;font-weight:700;color:#f6ce90;font-variant-numeric:tabular-nums;line-height:1.25}
+.stat-sub{display:block;margin-top:3px;font-size:12px;color:#b4ccc1;font-variant-numeric:tabular-nums}
+
+/* Alliance progress & Member cards */
+.stars-box{margin:0 0 10px;padding:12px 14px;border-radius:12px;background:#183530;border:1px solid #3f6359}
+.stars-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.stars-count{font-size:14px;font-weight:600;color:#f5eee0;font-variant-numeric:tabular-nums}
+.stars{display:inline-block;font-size:1.25rem;letter-spacing:.14em;color:#f6ce90;line-height:1;margin:0}
+#game .stars-meta{margin:6px 0 0;font-size:13px;color:#c4d8ce;line-height:1.5}
+.zero-star-tip{margin:10px 0;padding:10px 12px;border:1px solid #7d6034;border-left:3px solid #e6bd84;background:#2a2215;border-radius:8px;font-size:14px;line-height:1.55;color:#f6dfb3}
+
+.member-grid{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.member-card{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:#183530;border:1px solid #3a5d53;min-width:0}
+.member-info{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.member-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.member-resource{font-size:13px;color:#c4d8ce}
+
+/* Invitations & requests */
+.request-list{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.request-card{padding:12px 14px;border-radius:12px;background:#183530;border:1px solid #3f6359}
+.request-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.request-route{font-size:15px;font-weight:700;color:#f5eee0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.request-head-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.request-meta{margin-top:6px;font-size:13px;color:#d4e4da;font-variant-numeric:tabular-nums}
+.request-card .action-row{margin-top:12px}
+
+/* Intel cards, filter, detail & debit log */
+#game .intel-filter{margin:14px 0 0}
+.intel-list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+#game button.intel-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%;margin:0;padding:14px 16px;text-align:start;background:#183530;border:1px solid #3f6359;border-radius:12px;color:#f5eee0;font-weight:400}
+.intel-card span,.intel-card small{display:inline-flex;margin-top:0}
+.intel-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;width:100%}
+.intel-head-left{display:flex;align-items:center;gap:6px}
+.intel-id{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:#21443c;border:1px solid #4d7267;color:#f6ce90;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+#game .intel-card .intel-body{display:block;width:100%;font-size:15px;font-weight:400;line-height:1.55;color:#f5eee0;overflow-wrap:anywhere;margin-top:0}
+
+.pair-code-box{margin:12px 0;padding:16px;border-radius:12px;background:#183530;border:1px solid #e6bd84;text-align:center}
+#game .pair-code{margin:0 0 8px;font-size:clamp(1.3rem,6vw,1.8rem);color:#f6ce90;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.pair-code-box .countdown-pill{margin-top:6px}
+
+.debit-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.debit-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:#183530;border:1px solid #35584f;font-size:14px;font-variant-numeric:tabular-nums}
+.debit-delta{font-weight:700;min-width:2.1em;flex-shrink:0}
+.debit-delta.pos{color:#86d4ad}
+.debit-delta.neg{color:#eba19b}
+.debit-name{flex:1 1 auto;min-width:0;color:#f5eee0;overflow-wrap:anywhere}
+.debit-state{flex-shrink:0;font-size:12px;color:#b4ccc1;white-space:nowrap}
+
+/* Game choice cards & gifts */
+#game button.game-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;margin:0;padding:14px 16px;text-align:left;background:#183530;border:1px solid #4b7267;border-radius:12px;color:#f5eee0;white-space:normal;line-height:1.45}
+.game-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.game-card-title{font-size:16px;font-weight:700;color:#f6ce90;font-variant-numeric:tabular-nums}
+.game-card-arrow{font-size:16px;color:#e6bd84;flex-shrink:0}
+.game-card-desc{font-size:13px;font-weight:400;color:#d4e4da;line-height:1.5}
+
+#game .gifts{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:10px;margin:14px 0}
+#game .gifts button{margin:0;padding:12px 6px;min-height:76px;font-size:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:#21443c;border:1px solid #4d7267;border-radius:12px;color:#f5eee0}
+#game .gifts span{display:block;font-size:14px;font-weight:600;color:#f6ce90}
+
+/* Challenges & boards */
+#game .clues{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#game .clues>div{flex:1 1 68px;min-width:0;background:#21443c;border:1px solid #4d7267;border-radius:12px;text-align:center;color:#d4e4da;padding:10px 6px;font-size:13px}
+#game .clues b,.number{display:block;font-size:36px;font-weight:700;color:#f6ce90;font-variant-numeric:tabular-nums;line-height:1.2}
+.order-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+#game .order-slots button{margin:0;font-size:14px;background:#183530;border-color:#3f6359;color:#f5eee0;padding:8px 6px}
+#game .board button{position:relative;background:#f5eee0;color:#10211f;border:3px solid transparent;padding:4px 2px;margin:0;min-height:64px;font-size:clamp(1.45rem,7vw,2rem);font-weight:400;min-width:0}
+#game .board button:disabled{opacity:1;cursor:default}
+#game .board button.chosen{border-color:#ffb450;background:#ffd698}
+#game .board button.correct{outline:3px solid #68e4aa;border-radius:40%}
+#game .board.poker-eight{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#game .board.common-board{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#game .board.common-board button{font-size:clamp(1.2rem,5vw,1.9rem);min-height:52px}
+#game .board.symbols button{font-size:1.05rem;font-weight:600}
+.ready-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.ready-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:#183530;border:1px solid #3f6359}
+
+/* Status notes & banners */
+#game .status-note{margin:10px 0;padding:10px 12px;border-radius:10px;background:#183530;border:1px solid #3f6359;font-size:14px;line-height:1.55;color:#d4e4da}
+#game .status-note p{margin:4px 0;color:inherit}
+#game .status-note-warn{background:#2f2516;border-color:#7d6034;color:#f8dfb2}
+#game .status-note-good{background:#143026;border-color:#3b7059;color:#c7f0da}
+#game .status-note-rose{background:#352020;border-color:#7d4745;color:#f7d0cd}
+
+/* Overview stats & disclosure blocks */
+.overview-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.overview-stats div{padding:12px;border:1px solid #3f6359;border-radius:12px;background:#183530;min-width:0}
+.overview-stats dt{font-size:12px;color:#a7c0b5}
+.overview-stats dd{margin:4px 0 0;font-size:1.35rem;font-weight:700;color:#f6ce90;font-variant-numeric:tabular-nums}
+
+.starting-clue,.history-details{margin:12px 0 0;border:1px solid #3f6359;border-radius:12px;background:#0f2420;padding:0 12px}
+.starting-clue summary,.history-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#f1ca8c;font-weight:600;font-size:14px}
+.starting-clue p,.history-details p{margin:0 0 12px;line-height:1.6}
+
+.wish-reveal{margin-top:12px;padding:12px 14px;border:1px solid #e6bd84;border-radius:12px;background:#213d34}
+.wish-reveal strong{display:block;color:#f6ce90;font-size:16px}
+.wish-reveal p{margin:6px 0 0}
+
+/* Install banner & recovery tip */
+#install-pact{margin-top:12px}
+.install-banner{margin-top:12px;padding:12px 14px;border:1px solid #4d7267;border-radius:12px;background:#0f2420}
+.install-banner strong{display:block;color:#f1ca8c;font-size:15px}
+.install-banner p{margin:6px 0 10px;font-size:14px;line-height:1.55;color:#d4e4da}
+.install-actions{display:flex;flex-wrap:wrap;gap:10px}
+.install-actions button{margin:0;flex:1 1 110px}
+
+.recovery-tip{margin-bottom:1rem;padding:12px 14px;border:1px solid #e6bd84;border-radius:10px;background:#1d3932}
+.recovery-tip strong{display:block;color:#f6ce90;margin-bottom:4px}
+.recovery-tip p{margin:0;font-size:14px;line-height:1.55;color:#e8f1ec}
+
+/* Dialogs */
+.play dialog.rules-dialog,.play dialog.install-dialog{width:min(92vw,28rem);max-width:min(92vw,28rem);max-height:86dvh;overflow-y:auto;padding:20px;border:1px solid #4b7267;border-radius:16px;background:#132a26;color:#f5eee0;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+.play dialog.rules-dialog h3,.play dialog.install-dialog h3{margin:0 0 10px;color:#f6ce90}
+.rules-list{margin:12px 0}
+.rules-list dt{color:#f1ca8c;font-weight:600;margin-top:10px}
+.rules-list dd{margin:4px 0 0;font-size:14px;line-height:1.6;color:#d4e4da}
+.guide-steps{padding-left:1.25rem;margin:10px 0;line-height:1.65;color:#e8f1ec;font-size:15px}
+.guide-steps li{margin-bottom:6px}
+.guide-note{padding:10px 12px;border-radius:8px;background:#0f2420;border:1px solid #3f6359;font-size:13px;line-height:1.55;color:#cfe0d7}
+.dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.dialog-actions > button{flex:1 1 120px;margin:0;min-width:0}
+
+/* Station lock, alliance combo & big-text clue presentation */
+.station-lock-banner{margin:10px 0;padding:12px 14px;border:1px solid #9f804e;border-left:4px solid #e6bd84;border-radius:10px;background:#2b2316;color:#ffe7b8;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
+.combo-summary{margin:0 0 10px;padding:10px 12px;border:1px solid #3f6359;border-radius:12px;background:#183530}
+.combo-summary strong{display:block;color:#f1ca8c;font-size:14px;line-height:1.5}
+.combo-summary small{display:block;margin-top:4px;color:#cfe0d7;font-size:13px;line-height:1.45}
+
+.play dialog.present-clue-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border:none;border-radius:0;background:#091d1a;color:#fbf5e8;box-sizing:border-box}
+.play dialog.present-clue-dialog[open]{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:24px;text-align:center}
+.play dialog.present-clue-dialog::backdrop{background:#040d0c}
+.present-clue-id{display:inline-block;padding:8px 20px;border:2px solid #f1ca8c;border-radius:999px;color:#f1ca8c;font-size:clamp(1.35rem,5vw,1.85rem);font-weight:700;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.present-clue-text{margin:0;max-width:22ch;color:#fff6e6;font-size:clamp(1.5rem,6.2vw,2.25rem);font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.present-clue-close{min-height:52px;min-width:180px;width:min(100%,260px);font-size:18px;font-weight:700}
+
+/* Compact phone viewport tuning (320px–390px) */
+@media(max-width:390px){
+  body.play:not(:has(#panel)) main{padding-left:12px;padding-right:12px}
+  #game section{padding:14px 12px}
+  #game .gamebar{font-size:13px}
+  #game .gamebar strong{font-size:15px}
+  #game h3{font-size:17px}
+  #game .player-resource{font-size:22px}
+  .resource-emblem{width:48px;height:48px;font-size:24px}
+  .stat-value{font-size:18px}
+  #game button.intel-card,#game button.game-card{padding:12px 14px}
+}
+@media(max-width:350px){
+  #game .gifts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #game nav{gap:6px}
+  #game nav button{font-size:14px;padding:8px 4px}
+  .request-route{font-size:14px}
+}
 @media(max-height:480px){#game:focus-within nav{position:static}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.overview-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 0; }
-.overview-stats div { padding: .6rem; border: 1px solid #58716b; border-radius: .35rem; }
-.overview-stats dd { margin: .25rem 0 0; font-size: 1.35rem; font-weight: 700; }
-
-#install-pact { margin-top: 1rem; }
-.play main { padding-left: max(1.25rem, env(safe-area-inset-left)); padding-right: max(1.25rem, env(safe-area-inset-right)); }
-.intel-card { display: block; width: 100%; text-align: start; }
-.intel-card span, .intel-card small { display: block; margin-top: .4rem; }
-.intel-card small { color: #e6bd84; }
-
-.board.poker-eight { grid-template-columns: repeat(4,minmax(0,1fr)); }
-
-.board.common-board { grid-template-columns: repeat(5,minmax(0,1fr)); }
-.board.common-board button { font-size: clamp(1.25rem,5vw,2rem); min-height: 52px; }
-
-/* V3.1 Player UI/UX & PWA polish */
-#game .gamebar { gap: 8px; }
-#game .gamebar-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#game .gamebar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-#game .rules-btn { min-height: 44px; min-width: 56px; padding: 6px 12px; margin: 0; font-size: 14px; line-height: 1; }
-#game #warning { flex: 1 0 100%; color: #ffb450; font-size: 13px; }
-#game select { display: block; width: 100%; min-height: 44px; margin-top: .4rem; padding: .55rem; border: 1px solid #81968e; border-radius: .35rem; background: #10211f; color: #f5eee0; font: inherit; }
-
-.starting-clue, .history-details { margin: .65rem 0; border: 1px solid #3f6359; border-radius: 12px; background: #122925; padding: 0 12px; }
-.starting-clue summary, .history-details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: #f1ca8c; font-weight: 600; }
-.starting-clue p, .history-details p { margin: 0 0 12px; line-height: 1.65; }
-
-.stars { display: inline-block; font-size: 1.35rem; letter-spacing: .15em; color: #f1ca8c; margin: .15rem 0; }
-.zero-star-tip { padding: 10px 12px; border-left: 3px solid #e6bd84; background: #14322b; border-radius: 6px; font-size: 14px; line-height: 1.6; }
-.wish-reveal { margin-top: 12px; padding: 12px 14px; border: 1px solid #e6bd84; border-radius: 12px; background: #223b32; }
-.wish-reveal strong { display: block; color: #ffdd9e; font-size: 16px; }
-.wish-reveal p { margin: 6px 0 0; }
-
-.install-banner { margin-top: 1rem; padding: 12px 14px; border: 1px solid #5c8376; border-radius: 12px; background: #13312b; }
-.install-banner strong { display: block; color: #f1ca8c; font-size: 15px; }
-.install-banner p { margin: 6px 0 10px; font-size: 14px; line-height: 1.55; color: #d4e4da; }
-.install-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.install-actions button { margin: 0; flex: 1 1 110px; }
-
-.recovery-tip { margin-bottom: 1rem; padding: 12px 14px; border: 1px solid #e6bd84; border-radius: 10px; background: #1e3a33; }
-.recovery-tip strong { display: block; color: #ffdd9e; margin-bottom: 4px; }
-.recovery-tip p { margin: 0; font-size: 14px; line-height: 1.55; color: #e8f1ec; }
-
-.play dialog.rules-dialog, .play dialog.install-dialog { width: min(92vw, 28rem); max-width: min(92vw, 28rem); max-height: 86dvh; overflow-y: auto; padding: 20px; color: #f5eee0; }
-.rules-list { margin: 12px 0; }
-.rules-list dt { color: #f1ca8c; font-weight: 600; margin-top: 10px; }
-.rules-list dd { margin: 4px 0 0; font-size: 14px; line-height: 1.6; color: #d4e4da; }
-.guide-steps { padding-left: 1.25rem; margin: 10px 0; line-height: 1.65; color: #e8f1ec; font-size: 15px; }
-.guide-steps li { margin-bottom: 6px; }
-.guide-note { padding: 10px 12px; border-radius: 8px; background: #112723; border: 1px solid #4d6e64; font-size: 13px; line-height: 1.55; color: #cfe0d7; }
-.dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.dialog-actions button { flex: 1 1 120px; margin: 0; }
-
-/* V3.1 Station lock, alliance combo & big-text clue presentation */
-.station-lock-banner { margin: .65rem 0; padding: 12px 14px; border: 1px solid #d4a45a; border-left: 4px solid #f1ca8c; border-radius: 10px; background: #2d2517; color: #ffe7b8; font-size: 15px; line-height: 1.55; font-variant-numeric: tabular-nums; }
-.combo-summary { margin: .65rem 0; padding: 10px 12px; border: 1px solid #487366; border-radius: 10px; background: #13312b; }
-.combo-summary strong { display: block; color: #f1ca8c; font-size: 15px; line-height: 1.5; }
-.combo-summary small { display: block; margin-top: 4px; color: #cfe0d7; font-size: 13px; line-height: 1.45; }
-
-.play dialog.present-clue-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); border: none; border-radius: 0; background: #091d1a; color: #fbf5e8; box-sizing: border-box; }
-.play dialog.present-clue-dialog[open] { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 24px; text-align: center; }
-.play dialog.present-clue-dialog::backdrop { background: #040d0c; }
-.present-clue-id { display: inline-block; padding: 8px 20px; border: 2px solid #f1ca8c; border-radius: 999px; color: #f1ca8c; font-size: clamp(1.35rem, 5vw, 1.85rem); font-weight: 700; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-.present-clue-text { margin: 0; max-width: 22ch; color: #fff6e6; font-size: clamp(1.5rem, 6.2vw, 2.25rem); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
-.present-clue-close { min-height: 52px; min-width: 180px; width: min(100%, 260px); font-size: 18px; font-weight: 700; }
-

@@ -233,8 +233,12 @@ function tick() {
       String(left % 60).padStart(2, '0');
     $('warning').textContent =
       seconds <= 120 && seconds ? '请确认当前盟友，即将自动锁定' : '';
-    for (const el of game.querySelectorAll('[data-until]'))
-      el.textContent = ' · ' + remaining(el.dataset.until) + ' 秒';
+    for (const el of game.querySelectorAll('[data-until]')) {
+      const secs = remaining(el.dataset.until);
+      el.textContent = el.classList.contains('countdown-pill')
+        ? secs + ' 秒'
+        : ' · ' + secs + ' 秒';
+    }
     for (const el of game.querySelectorAll('[data-required]'))
       if (seconds < Number(el.dataset.required)) {
         el.textContent = '剩余时间不足';
@@ -276,11 +280,36 @@ function add(root, tag, text = '') {
   root.append(el);
   return el;
 }
-function section(title) {
+function section(title, className = '') {
   const box = add(game, 'section');
-  add(box, 'h3', title);
+  if (className) box.className = className;
+  if (title) add(box, 'h3', title);
   return box;
 }
+function sectionHead(box, title, helpKind) {
+  const head = add(box, 'div');
+  head.className = 'section-head';
+  add(head, 'h3', title);
+  if (helpKind) help(head, helpKind);
+  return head;
+}
+function actionRow(root) {
+  const row = add(root, 'div');
+  row.className = 'action-row';
+  return row;
+}
+function actionStack(root) {
+  const stack = add(root, 'div');
+  stack.className = 'action-stack';
+  return stack;
+}
+const resourceIcons = {
+  礼物: '🎁',
+  雪花: '❄️',
+  糖果: '🍬',
+  贺卡: '💌',
+};
+const resourceIcon = (resource) => resourceIcons[resource] || '🎄';
 function button(root, text, fn, secondary = false) {
   const b = add(root, 'button', text);
   b.onclick = fn;
@@ -339,12 +368,14 @@ function confirmAction(title, consequence, label) {
   return new Promise(resolve => {
     if (document.querySelector('.action-dialog[open]')) return resolve(false);
     const modal = add(document.body, 'dialog');
-    modal.className = 'action-dialog';
+    modal.className = 'action-dialog rules-dialog';
     add(modal, 'h3', title).id = 'action-dialog-title';
     modal.setAttribute('aria-labelledby', 'action-dialog-title');
     add(modal, 'p', consequence);
-    button(modal, '返回', () => modal.close(), true).autofocus = true;
-    button(modal, label, () => modal.close('accepted'));
+    const actions = add(modal, 'div');
+    actions.className = 'dialog-actions';
+    button(actions, '返回', () => modal.close(), true).autofocus = true;
+    button(actions, label, () => modal.close('accepted'));
     modal.onclose = () => {
       resolve(modal.returnValue === 'accepted');
       modal.remove();
@@ -390,50 +421,66 @@ async function launch(k, demo) {
 function choices(box, k) {
   if (!state.rules.games.includes(k)) return;
   const seconds = state.rules[k] || state.rules.watch + state.rules.answer;
-  const btn = button(
-    box,
-    names[k] + ' · ' + seconds + ' 秒\n' + rules[k],
-    () => navigate(page, k),
-    true,
-  );
+  const btn = button(box, '', () => navigate(page, k), true);
   btn.className = 'game-card secondary';
+  const head = add(btn, 'span');
+  head.className = 'game-card-head';
+  add(head, 'span', names[k] + ' · ' + seconds + ' 秒').className = 'game-card-title';
+  const arrow = add(head, 'span', '→');
+  arrow.className = 'game-card-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  add(btn, 'span', rules[k]).className = 'game-card-desc';
 }
 function instructions(k) {
-  const box = section(names[k]);
-  help(box, k);
+  const box = section();
+  sectionHead(box, names[k], k);
   add(box, 'p', rules[k]);
-  if (page === 'intel')
-    add(
-      box,
-      'p',
-      '看题 ' + state.rules.watch + ' 秒 · 作答 ' + state.rules.answer + ' 秒',
-    );
-  if (k === 'order') add(box, 'p', '示范建议顺序：铃铛 → 糖果杖 → 星星 → 礼物');
-  if (k === 'split')
-    add(box, 'p', '例如两人示范中，一人负责第 1、3 格，另一人负责第 2、4 格。');
-  button(box, '试玩示范', () => launch(k, true));
+  if (page === 'intel') {
+    const meta = add(box, 'p', '看题 ' + state.rules.watch + ' 秒 · 作答 ' + state.rules.answer + ' 秒');
+    meta.className = 'meta-line';
+  }
+  if (k === 'order') {
+    const tip = add(box, 'p', '示范建议顺序：铃铛 → 糖果杖 → 星星 → 礼物');
+    tip.className = 'status-note';
+  }
+  if (k === 'split') {
+    const tip = add(box, 'p', '例如两人示范中，一人负责第 1、3 格，另一人负责第 2、4 格。');
+    tip.className = 'status-note';
+  }
+  const warnings = [];
+  if (page === 'intel' && state.debits?.length >= state.rules.checks) {
+    warnings.push('验证次数已用完');
+  }
+  if (page === 'team') {
+    if (state.allianceRemaining === 0)
+      warnings.push('当前联盟已无剩余情报获取次数（☆☆☆），仍可试玩示范或换盟挑战。');
+    for (const [n, , busy] of state.teamInfo) {
+      if (busy) warnings.push(code(n) + ' 暂时忙碌');
+    }
+  }
+  if (warnings.length) {
+    const note = add(box, 'div');
+    note.className = 'status-note status-note-warn';
+    for (const w of warnings) add(note, 'p', w);
+  }
+  const actions = actionStack(box);
+  button(actions, '试玩示范', () => launch(k, true));
   const official = button(
-    box,
+    actions,
     page === 'intel' ? '跳过示范，确认费用' : '跳过示范，准备正式挑战',
     () => launch(k, false),
     true,
   );
   official.dataset.required =
     3 + (state.rules[k] || state.rules.watch + state.rules.answer);
-  if (page === 'intel' && state.debits?.length >= state.rules.checks) {
+  if (
+    (page === 'intel' && state.debits?.length >= state.rules.checks) ||
+    (page === 'team' && (state.allianceRemaining === 0 || state.teamInfo.some(([, , busy]) => busy)))
+  ) {
     official.disabled = true;
-    add(box, 'p', '验证次数已用完');
   }
-  if (page === 'team') {
-    if (state.allianceRemaining === 0) official.disabled = true;
-    for (const [n, , busy, starts, wins] of state.teamInfo) {
-      if (busy || (state.allianceLimit == null && (starts >= state.rules.starts || wins >= state.rules.wins))) {
-        official.disabled = true;
-        add(box, 'p', code(n) + (busy ? ' 暂时忙碌' : ' 已达到上限'));
-      }
-    }
-  }
-  button(box, '返回', () => navigate(page), true);
+  const backBtn = button(actions, '返回', () => navigate(page), true);
+  backBtn.classList.add('btn-subtle');
 }
 function board(root, r, review = false) {
   const cards = r.kind === 'cards',
@@ -443,6 +490,7 @@ function board(root, r, review = false) {
   const size = order ? 4 : modernSpot || modernCards ? 1 : cards ? 5 : 3;
   const count = add(root, 'p');
   const slots = order ? add(root, 'div') : null;
+  if (slots) slots.className = 'order-slots';
   const grid = add(root, 'div');
   grid.className = 'board' + (order ? ' symbols' : cards && modernCards ? ' poker-eight' : '');
   const cells = order
@@ -500,10 +548,13 @@ function help(box, k) {
     '？怎么玩',
     () => {
       const d = add(document.body, 'dialog');
+      d.className = 'rules-dialog';
       add(d, 'h3', names[k]);
       add(d, 'p', rules[k]);
-      add(d, 'p', '查看帮助不会暂停计时。');
-      button(d, '知道了', () => d.close());
+      add(d, 'p', '查看帮助不会暂停计时。').className = 'meta-line';
+      const actions = add(d, 'div');
+      actions.className = 'dialog-actions';
+      button(actions, '知道了', () => d.close());
       d.onclose = () => d.remove();
       d.showModal();
     },
@@ -571,19 +622,33 @@ function password(root, r) {
   update();
 }
 function challenge(r, n) {
-  const box = section((r.demo ? '示范中 · ' : '') + names[r.kind]);
-  if (!r.station) help(box, r.kind);
+  const box = section();
+  sectionHead(box, (r.demo ? '示范中 · ' : '') + names[r.kind], r.station ? null : r.kind);
   if (r.state === 'waiting') {
     add(box, 'p', r.demo ? '等待一位队友加入示范' : '全员准备后自动开始');
     if (!state.modern && r.kind === 'split')
-      add(box, 'p', '由 ' + code(r.leader) + ' 提交');
+      add(box, 'p', '由 ' + code(r.leader) + ' 提交').className = 'meta-line';
     if (!r.demo) {
-      for (const i of r.players)
-        add(box, 'p', code(i) + (r.ready.includes(i) ? ' 已准备' : ' 未准备'));
+      const list = add(box, 'div');
+      list.className = 'ready-list';
+      for (const i of r.players) {
+        const row = add(list, 'div');
+        row.className = 'ready-row';
+        add(row, 'span', code(i)).className = 'code-pill';
+        const isReady = r.ready.includes(i);
+        const badge = add(row, 'span', isReady ? '已准备' : '未准备');
+        badge.className = 'status-pill';
+        badge.dataset.tone = isReady ? 'good' : 'neutral';
+      }
       const ready = r.ready.includes(n);
-      button(box, ready ? '撤回准备' : '确认准备', () =>
+      const actions = actionStack(box);
+      button(actions, ready ? '撤回准备' : '确认准备', () =>
         sync(ready ? 'unready' : 'ready', { id: r.id }),
+        ready,
       );
+      const quitBtn = button(actions, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
+      quitBtn.classList.add('btn-subtle');
+      return;
     }
   } else if (r.state === 'playing') {
     add(box, 'strong').id = 'timer';
@@ -712,8 +777,17 @@ function challenge(r, n) {
         );
       }
       if (state.active) {
-        button(box, '再玩一次', () => launch(r.kind, true), true);
-        button(box, '正式开始', () => launch(r.kind, false));
+        const actions = actionStack(box);
+        button(actions, '正式开始', () => launch(r.kind, false));
+        button(actions, '再玩一次', () => launch(r.kind, true), true);
+        const backBtn = button(
+          actions,
+          solo ? '返回情报' : '返回联盟',
+          () => navigate(solo ? 'intel' : 'team'),
+          true,
+        );
+        backBtn.classList.add('btn-subtle');
+        return;
       }
     } else if (solo) {
       selected = r.item;
@@ -726,29 +800,37 @@ function challenge(r, n) {
         won
           ? '仅你可见：' + result[1] + ' ' + (result[4] ? '真实' : '错误')
           : '未通过，本轮已扣 1 分',
-      );
+      ).className = 'status-note' + (won ? ' status-note-good' : ' status-note-warn');
       add(
         box,
         'p',
         '剩余验证 ' + (state.rules.checks - state.debits.length) + ' 次',
-      );
+      ).className = 'meta-line';
     } else if (won) {
       const clues = new Map(state.intel);
       for (const item of r.items || [r.item]) {
         const label = state.managed ? 'I-' + String(item).padStart(3, '0') : '#' + item;
-        if (clues.has(item)) add(box, 'p', label + ' · ' + clues.get(item));
+        if (clues.has(item)) add(box, 'p', label + ' · ' + clues.get(item)).className = 'status-note status-note-good';
       }
-      button(box, '查看我的情报', () => navigate('intel'));
+      const actions = actionStack(box);
+      button(actions, '查看我的情报', () => navigate('intel'));
+      const backBtn = button(actions, '返回联盟', () => navigate('team'), true);
+      backBtn.classList.add('btn-subtle');
+      return;
     }
-    button(
-      box,
+    const actions = actionStack(box);
+    const backBtn = button(
+      actions,
       solo ? '返回情报' : '返回联盟',
       () => navigate(solo ? 'intel' : 'team'),
       true,
     );
+    backBtn.classList.add('btn-subtle');
     return;
   }
-  button(box, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
+  const actions = actionStack(box);
+  const quitBtn = button(actions, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
+  quitBtn.classList.add('btn-subtle');
 }
 function isStartingId(s, id) {
   return (
@@ -805,21 +887,26 @@ function openRulesDialog(s) {
 }
 function allianceProgress(root, s) {
   if (s.allianceLimit == null) return;
-  add(root, 'p', `联盟人数 ${s.members.length}/${s.allianceLimit}`);
-  if (s.members.length < 2) return;
-  const stars = add(
-    root,
-    'span',
-    '★'.repeat(s.allianceRemaining) + '☆'.repeat(3 - s.allianceRemaining),
-  );
-  stars.className = 'stars';
-  stars.setAttribute('aria-hidden', 'true');
-  add(
-    root,
-    'p',
-    `剩余 ${s.allianceRemaining} 次情报获取机会 · 每次成功获得 ${s.allianceReward} 条`,
-  );
-  if (s.allianceRemaining === 0) {
+  const box = add(root, 'div');
+  box.className = 'stars-box';
+  const top = add(box, 'div');
+  top.className = 'stars-head';
+  add(top, 'span', `联盟人数 ${s.members.length}/${s.allianceLimit}`).className = 'stars-count';
+  if (s.members.length >= 2) {
+    const stars = add(
+      top,
+      'span',
+      '★'.repeat(s.allianceRemaining) + '☆'.repeat(3 - s.allianceRemaining),
+    );
+    stars.className = 'stars';
+    stars.setAttribute('aria-hidden', 'true');
+    add(
+      box,
+      'p',
+      `剩余 ${s.allianceRemaining} 次情报获取机会 · 每次成功获得 ${s.allianceReward} 条`,
+    ).className = 'stars-meta';
+  }
+  if (s.members.length >= 2 && s.allianceRemaining === 0) {
     const tip = add(
       root,
       'p',
@@ -872,16 +959,32 @@ function teamPage(s) {
   const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
   allianceProgress(box, s);
   renderAllianceCombo(box, s);
-  const { starts, wins } = s.rules;
-  for (const [n, resource, busy, played, won] of s.teamInfo) {
-    const limit = s.allianceLimit == null && (played >= starts || won >= wins);
-    const status = busy ? ' · 暂时忙碌' : limit ? ' · 已达上限' : '';
-    add(box, 'p', `${code(n)} · ${resource}${status}`);
+  if (s.teamInfo?.length) {
+    const grid = add(box, 'div');
+    grid.className = 'member-grid';
+    for (const [n, resource, busy] of s.teamInfo) {
+      const card = add(grid, 'div');
+      card.className = 'member-card';
+      const emblem = add(card, 'span', resourceIcon(resource));
+      emblem.className = 'resource-emblem sm';
+      emblem.setAttribute('aria-hidden', 'true');
+      const info = add(card, 'div');
+      info.className = 'member-info';
+      const titleRow = add(info, 'div');
+      titleRow.className = 'member-title';
+      add(titleRow, 'span', code(n)).className = 'code-pill';
+      if (n === s.n) add(titleRow, 'span', '我').className = 'self-tag';
+      add(info, 'span', resource || '待分配').className = 'member-resource';
+      const badge = add(card, 'span', busy ? '忙碌中' : '空闲');
+      badge.className = 'status-pill';
+      badge.dataset.tone = busy ? 'warn' : 'good';
+    }
   }
   if (!s.active) return;
   if (s.members.length > 1) {
-    button(
-      box,
+    const leaveActions = actionStack(box);
+    const leaveBtn = button(
+      leaveActions,
       '退出联盟',
       async () => {
         if (await confirmAction('退出联盟', '退出将结束联盟挑战，保留旧情报和已用次数。', '确认退出联盟'))
@@ -889,15 +992,16 @@ function teamPage(s) {
       },
       true,
     );
+    leaveBtn.classList.add('btn-subtle');
     const games = section('联盟挑战');
-    const played = s.history?.length || 0;
-    if (s.allianceLimit == null) add(games, 'p', `已开始 ${played}/${starts} 次 · 最多成功 ${wins} 次`);
     if (s.allianceRemaining === 0) {
-      add(games, 'p', '当前联盟已无剩余情报获取次数（☆☆☆），可留盟等待终局或换盟挑战。');
+      add(games, 'p', '当前联盟已无剩余情报获取次数（☆☆☆），可留盟等待终局或换盟挑战。').className = 'status-note';
     } else if (!s.modern) {
-      for (const k of ['split', 'order']) choices(games, k);
+      const list = actionStack(games);
+      for (const k of ['split', 'order']) choices(list, k);
     } else if (s.gift) {
-      choices(games, s.gift);
+      const list = actionStack(games);
+      choices(list, s.gift);
     } else {
       add(games, 'p', '打开任意礼盒。第一位成员的选择将为全队锁定本轮挑战。');
       const gifts = add(games, 'div');
@@ -921,7 +1025,8 @@ function teamPage(s) {
   );
   input.inputMode = 'text';
   input.oninput = () => sessionStorage.setItem(storeKey('invite'), input.value);
-  button(invite, '发送邀请', () => {
+  const inviteActions = actionStack(invite);
+  button(inviteActions, '发送邀请', () => {
     const n = parseCode(input.value);
     if (!n) {
       notice.textContent = '请输入 P01 至 P200 的玩家编号';
@@ -929,27 +1034,54 @@ function teamPage(s) {
     }
     sync('invite', { n });
   });
-  for (const q of s.requests || []) {
-    const line = add(
-      invite,
-      'p',
-      code(q.sender) + ' → ' + code(q.to) + ' · ' + requests[q.status],
-    );
-    const action = (label, op) =>
-      button(line, label, () => sync(op, { id: q.id }), true);
-    if (['pending', 'voting'].includes(q.status)) {
-      add(line, 'span').dataset.until = q.until;
-      if (q.sender === s.n) action('撤回', 'withdraw');
+  if (s.requests?.length) {
+    const reqList = add(invite, 'div');
+    reqList.className = 'request-list';
+    for (const q of s.requests) {
+      const card = add(reqList, 'article');
+      card.className = 'request-card';
+      const head = add(card, 'div');
+      head.className = 'request-head';
+      const route = add(
+        head,
+        'span',
+        q.sender === q.to ? code(q.sender) + ' 申请加入' : code(q.sender) + ' → ' + code(q.to),
+      );
+      route.className = 'request-route';
+      const headRight = add(head, 'div');
+      headRight.className = 'request-head-right';
+      const statusBadge = add(headRight, 'span', requests[q.status]);
+      statusBadge.className = 'status-pill';
+      statusBadge.dataset.tone =
+        q.status === 'joined' ? 'good' : ['pending', 'voting'].includes(q.status) ? 'warn' : 'neutral';
+      const isOpen = ['pending', 'voting'].includes(q.status);
+      if (isOpen) {
+        const cd = add(headRight, 'span');
+        cd.className = 'countdown-pill';
+        cd.dataset.until = q.until;
+      }
       if (q.status === 'voting') {
-        add(line, 'span', ' · ' + q.count + '/' + q.size + ' 同意');
-        if (s.n === q.to) action('撤回申请', 'withdraw');
-        else if (!q.voted) {
-          action('同意', 'approve');
-          action('拒绝', 'reject');
+        add(card, 'div', `${q.count}/${q.size} 同意`).className = 'request-meta';
+      }
+      if (isOpen) {
+        const btns = [];
+        if (q.sender === s.n) btns.push(['撤回', 'withdraw', true]);
+        if (q.status === 'voting') {
+          if (s.n === q.to) btns.push(['撤回申请', 'withdraw', true]);
+          else if (!q.voted) {
+            btns.push(['同意', 'approve', false]);
+            btns.push(['拒绝', 'reject', true]);
+          }
+        } else if (q.to === s.n) {
+          btns.push(['接受', 'accept', false]);
+          btns.push(['婉拒', 'decline', true]);
         }
-      } else if (q.to === s.n) {
-        action('接受', 'accept');
-        action('婉拒', 'decline');
+        if (btns.length) {
+          const row = actionRow(card);
+          for (const [label, op, isSecondary] of btns) {
+            button(row, label, () => sync(op, { id: q.id }), isSecondary);
+          }
+        }
       }
     }
   }
@@ -1006,7 +1138,7 @@ function intelPage(s) {
       '剩余验证 ' +
         remaining +
         ' 次 · 每人每条仅一次。可输入别人分享的本场编号，查询和配对免费。',
-    );
+    ).className = 'meta-line';
     const input = field(box, '输入情报编号');
     input.inputMode = 'text';
     input.placeholder = 'I-003 或 003';
@@ -1019,7 +1151,8 @@ function intelPage(s) {
       }
       sync('lookup', { item: Number(match[1]) });
     };
-    button(box, '查询编号', lookup);
+    const lookupActions = actionStack(box);
+    button(lookupActions, '查询编号', lookup);
     input.onkeydown = (e) => {
       if (e.key === 'Enter') lookup();
     };
@@ -1036,13 +1169,16 @@ function intelPage(s) {
     navigate('intel');
   }
   if (selected && s.managed) showDetail();
-  const filter = add(add(box, 'label', '筛选秘密情报'), 'select');
+  const filterWrap = add(box, 'label', '筛选秘密情报');
+  filterWrap.className = 'intel-filter';
+  const filter = add(filterWrap, 'select');
   const filterKey = storeKey('intel-filter');
   for (const [value, title] of Object.entries({
     all: '全部', pending: '未验证', verified: '已验证', failed: '验证失败',
   })) add(filter, 'option', title).value = value;
   filter.value = sessionStorage.getItem(filterKey) || 'all';
   const archive = add(box, 'div');
+  archive.className = 'intel-list';
   const refreshFilter = () => {
     sessionStorage.setItem(filterKey, filter.value);
     for (const card of archive.children) {
@@ -1057,17 +1193,27 @@ function intelPage(s) {
     const failed = attempts.some(d => ['lost', 'expired', 'cancelled'].includes(d[3]));
     const status = win ? (win[4] ? '已验证为真' : '已验证为假')
       : failed ? '验证失败 · 真假未知' : '未经验证';
+    const tone = win ? (win[4] ? 'good' : 'rose') : failed ? 'warn' : 'neutral';
     const card = add(archive, 'article');
     card.dataset.status = win ? 'verified' : failed ? 'failed' : 'pending';
-    const open = button(card, label(id), () => select(id), true);
+    const open = button(card, '', () => select(id), true);
     open.classList.add('intel-card');
-    add(open, 'span', clue);
-    add(open, 'small', status + (unread(id) ? ' · 新获得（未读）' : ''));
+    const head = add(open, 'span');
+    head.className = 'intel-head';
+    const headLeft = add(head, 'span');
+    headLeft.className = 'intel-head-left';
+    add(headLeft, 'span', label(id)).className = 'intel-id';
+    if (unread(id)) add(headLeft, 'span', '新获得').className = 'unread-badge';
+    const statusBadge = add(head, 'span', status);
+    statusBadge.className = 'intel-status';
+    statusBadge.dataset.tone = tone;
+    add(open, 'span', clue).className = 'intel-body';
   }
   refreshFilter();
   if (s.active && !s.managed) {
     const input = field(box, '输入情报编号');
-    button(box, '打开编号', () => select(Number(input.value)));
+    const openActions = actionStack(box);
+    button(openActions, '打开编号', () => select(Number(input.value)));
   }
   if (selected && !s.managed) showDetail();
   function showDetail() {
@@ -1075,59 +1221,116 @@ function intelPage(s) {
     const detail = section(
       label(selected) + ' ' + (clueText || '转述情报'),
     );
-    if (clueText && !isStartingId(s, selected)) {
-      button(
-        detail,
-        '大字出示给队友看',
-        () => openPresentClueDialog(label(selected), clueText),
-        true,
-      );
-    }
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
-    if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
-    else if (s.managed && isStartingId(s, selected))
-      add(detail, 'p', '初始情报无法验证。');
-    else if (s.managed && s.debits?.some((d) => d[0] === selected))
-      add(detail, 'p', '本条已尝试，无法重复验证。');
-    else if (s.managed && !remaining) add(detail, 'p', '验证次数已用完');
-    else if (s.active && s.station) {
+    if (result) {
+      add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误')).className =
+        'status-note ' + (result[4] ? 'status-note-good' : 'status-note-rose');
+    } else if (s.managed && isStartingId(s, selected)) {
+      add(detail, 'p', '初始情报无法验证。').className = 'status-note';
+    } else if (s.managed && s.debits?.some((d) => d[0] === selected)) {
+      add(detail, 'p', '本条已尝试，无法重复验证。').className = 'status-note status-note-warn';
+    } else if (s.managed && !remaining) {
+      add(detail, 'p', '验证次数已用完').className = 'status-note status-note-warn';
+    } else if (s.active && s.station) {
       if (s.paired) {
         add(
           detail,
           'p',
           '已配对情报 ' + label(s.paired) + '，请在主持人的验证台选择游戏。',
-        );
-        button(detail, '取消配对', () => sync('unpair'), true);
+        ).className = 'status-note';
+        const actions = actionStack(detail);
+        if (clueText && !isStartingId(s, selected)) {
+          button(
+            actions,
+            '大字出示给队友看',
+            () => openPresentClueDialog(label(selected), clueText),
+            true,
+          );
+        }
+        button(actions, '取消配对', () => sync('unpair'), true).classList.add('btn-subtle');
+        return;
       } else if (s.pair?.item === selected) {
-        add(detail, 'h2', '配对码 ' + s.pair.code);
+        const pairBox = add(detail, 'div');
+        pairBox.className = 'pair-code-box';
+        add(pairBox, 'h2', '配对码 ' + s.pair.code).className = 'pair-code';
         add(
-          detail,
+          pairBox,
           'p',
           '在主持人的验证台输入此码。配对免费，正式开始才扣 1 分。',
-        );
-        add(detail, 'strong').dataset.until = s.pair.until;
-        button(detail, '取消配对', () => sync('unpair'), true);
+        ).className = 'meta-line';
+        const cd = add(pairBox, 'span');
+        cd.className = 'countdown-pill';
+        cd.dataset.until = s.pair.until;
+        const actions = actionStack(detail);
+        if (clueText && !isStartingId(s, selected)) {
+          button(
+            actions,
+            '大字出示给队友看',
+            () => openPresentClueDialog(label(selected), clueText),
+            true,
+          );
+        }
+        button(actions, '取消配对', () => sync('unpair'), true).classList.add('btn-subtle');
+        return;
       } else {
         if (s.stationLocked) renderStationLockBanner(detail, s);
-        const pairBtn = button(detail, '前往验证台 · 获取配对码', () =>
+        const actions = actionStack(detail);
+        const pairBtn = button(actions, '前往验证台 · 获取配对码', () =>
           sync('pair', { item: selected }),
         );
         if (s.stationLocked) pairBtn.disabled = true;
+        if (clueText && !isStartingId(s, selected)) {
+          button(
+            actions,
+            '大字出示给队友看',
+            () => openPresentClueDialog(label(selected), clueText),
+            true,
+          );
+        }
+        return;
       }
-    } else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
+    } else if (s.active) {
+      const actions = actionStack(detail);
+      for (const k of ['spot', 'cards']) choices(actions, k);
+      if (clueText && !isStartingId(s, selected)) {
+        button(
+          actions,
+          '大字出示给队友看',
+          () => openPresentClueDialog(label(selected), clueText),
+          true,
+        );
+      }
+      return;
+    }
+    if (clueText && !isStartingId(s, selected)) {
+      const actions = actionStack(detail);
+      button(
+        actions,
+        '大字出示给队友看',
+        () => openPresentClueDialog(label(selected), clueText),
+        true,
+      );
+    }
   }
   const log = section(balance(s));
-  for (const [id, , k, result] of s.debits || [])
-    add(
-      log,
-      'p',
-      (s.managed && result === 'won' ? '+1 · #' : '−1 · #') +
-        id +
-        ' ' +
-        names[k] +
-        ' ' +
-        states[result],
-    );
+  if (s.debits?.length) {
+    const debitList = add(log, 'div');
+    debitList.className = 'debit-list';
+    for (const [id, , k, result] of s.debits) {
+      const row = add(debitList, 'div');
+      row.className = 'debit-row';
+      const positive = s.managed && result === 'won';
+      add(
+        row,
+        'span',
+        (positive ? '+1' : '−1'),
+      ).className = 'debit-delta ' + (positive ? 'pos' : 'neg');
+      add(row, 'span', '#' + id + ' ' + names[k]).className = 'debit-name';
+      add(row, 'span', states[result]).className = 'debit-state';
+    }
+  } else {
+    add(log, 'p', '暂无验证记录').className = 'meta-line';
+  }
 }
 function unread(id) {
   return (
@@ -1154,33 +1357,6 @@ function render(s) {
     r &&
     (activeRound(r) || sessionStorage.getItem(storeKey('closed')) !== r.id);
   game.replaceChildren();
-  if (
-    !show &&
-    s.active &&
-    page !== 'team' &&
-    s.requests?.some(
-      (q) =>
-        q.status === 'joined' && q.to !== undefined && s.members.includes(q.to),
-    ) &&
-    sessionStorage.getItem(storeKey('members')) !== s.members.join(',')
-  ) {
-    const prompt = section('联盟已成立');
-    const close = () =>
-      sessionStorage.setItem(storeKey('members'), s.members.join(','));
-    button(prompt, '查看挑战', () => {
-      close();
-      navigate('team');
-    });
-    button(
-      prompt,
-      '稍后',
-      () => {
-        close();
-        prompt.remove();
-      },
-      true,
-    );
-  }
   const bar = add(game, 'div');
   bar.className = 'gamebar';
   const titleSpan = add(bar, 'span', code(s.n) + ' · ' + s.title);
@@ -1192,6 +1368,34 @@ function render(s) {
   rulesBtn.className = 'secondary rules-btn';
   rulesBtn.type = 'button';
   add(bar, 'div').id = 'warning';
+  if (
+    !show &&
+    s.active &&
+    page !== 'team' &&
+    s.requests?.some(
+      (q) =>
+        q.status === 'joined' && q.to !== undefined && s.members.includes(q.to),
+    ) &&
+    sessionStorage.getItem(storeKey('members')) !== s.members.join(',')
+  ) {
+    const prompt = section('联盟已成立', 'banner-card');
+    const close = () =>
+      sessionStorage.setItem(storeKey('members'), s.members.join(','));
+    const row = actionRow(prompt);
+    button(row, '查看挑战', () => {
+      close();
+      navigate('team');
+    });
+    button(
+      row,
+      '稍后',
+      () => {
+        close();
+        prompt.remove();
+      },
+      true,
+    );
+  }
   if (s.paused || !s.active || activeRound(r)) {
     document.querySelector('.present-clue-dialog[open]')?.close();
   }
@@ -1217,10 +1421,12 @@ function render(s) {
   if (s.practice && (ignored !== s.practice.id || page === 'team')) {
     const demo = section(
       code(s.practice.leader) + ' 邀请你示范 · ' + names[s.practice.kind],
+      'banner-card',
     );
-    button(demo, '加入示范', () => sync('ready', { id: s.practice.id }));
+    const row = actionRow(demo);
+    button(row, '加入示范', () => sync('ready', { id: s.practice.id }));
     button(
-      demo,
+      row,
       '稍后',
       () => {
         ignored = s.practice.id;
@@ -1232,11 +1438,11 @@ function render(s) {
   if (!s.active) {
     if (!s.stop) {
       add(section('等待主持人开场'), 'p', '请核对身份，编号有误请联系主持人。');
-    } else if (Date.parse(s.now) >= Date.parse(s.stop)) {
+    } else if (ended) {
       const end = section('游戏已结束');
-      add(end, 'p', balance(s));
+      add(end, 'p', balance(s)).className = 'meta-line';
       if (s.final) {
-        add(end, 'h2', '我的总分 · ' + Number(s.final.total).toFixed(2));
+        add(end, 'h2', '我的总分 · ' + Number(s.final.total).toFixed(2)).className = 'final-total';
         add(
           end,
           'p',
@@ -1248,7 +1454,7 @@ function render(s) {
             (s.final.consolation ? '（安慰池保底）' : ''),
         );
         if (Number(s.final.pool_players) > 0) {
-          add(end, 'p', `本池共 ${s.final.pool_players} 人共同平分`);
+          add(end, 'p', `本池共 ${s.final.pool_players} 人共同平分`).className = 'meta-line';
         }
         if (s.final.wish != null || s.final.wish_points != null) {
           const wishCard = add(end, 'div');
@@ -1278,19 +1484,79 @@ function render(s) {
   else if (page === 'team') teamPage(s);
   else if (page === 'intel') intelPage(s);
   else {
-    const home = section(code(s.n) + ' · 我的身份');
-    if (s.role) add(home, 'p', '角色 · ' + s.role);
-    add(home, 'p', '资源 · ' + s.resource);
+    const intelList = Array.isArray(s.intel) ? s.intel : [];
+    const secretCount = intelList.filter(([id]) => !isStartingId(s, id)).length;
+    const used = s.debits?.length || 0;
+    const rem = Math.max(0, s.rules.checks - used);
+    const netScore = (s.debits || []).reduce(
+      (sum, d) => sum + (d[3] === 'won' ? 1 : -1),
+      0,
+    );
+    const homeStatus = !s.active
+      ? !s.stop
+        ? ['等待开场', 'neutral']
+        : ended
+          ? ['游戏已结束', 'neutral']
+          : ['规则讲解中', 'warn']
+      : s.members.length > 1
+        ? [`已结盟 · ${s.members.length}人`, 'good']
+        : ['自由博弈', 'warn'];
+
+    const home = section('', 'player-card');
+    const cardHead = add(home, 'div');
+    cardHead.className = 'player-card-head';
+    add(cardHead, 'span', code(s.n)).className = 'player-code-badge';
+    const statusPill = add(cardHead, 'span', homeStatus[0]);
+    statusPill.className = 'status-pill';
+    statusPill.dataset.tone = homeStatus[1];
+
+    const hero = add(home, 'div');
+    hero.className = 'player-hero';
+    const emblem = add(hero, 'div', resourceIcon(s.resource));
+    emblem.className = 'resource-emblem';
+    emblem.setAttribute('aria-hidden', 'true');
+    const heroText = add(hero, 'div');
+    heroText.className = 'player-hero-text';
+    add(heroText, 'h2', s.resource || '待分配').className = 'player-resource';
+    add(
+      heroText,
+      'p',
+      s.role ? '角色 · ' + s.role : '身份卡 · 配对用',
+    ).className = 'player-subtitle';
+
+    const statGrid = add(home, 'div');
+    statGrid.className = 'player-stats';
+    const tileIntel = add(statGrid, 'div');
+    tileIntel.className = 'stat-tile';
+    add(tileIntel, 'span', '秘密情报').className = 'stat-label';
+    add(tileIntel, 'strong', `${secretCount} 条`).className = 'stat-value';
+
+    const tileScore = add(statGrid, 'div');
+    tileScore.className = 'stat-tile';
+    add(tileScore, 'span', s.managed ? '验证净分' : '累计扣分').className = 'stat-label';
+    add(
+      tileScore,
+      'strong',
+      s.managed ? `${netScore} 分` : `${used} 分`,
+    ).className = 'stat-value';
+    add(tileScore, 'span', `剩余 ${rem} 次`).className = 'stat-sub';
+
     startingClue(home, s);
+
+    if (intelList.some(([id]) => !isStartingId(s, id) && unread(id))) {
+      const intelActions = actionStack(home);
+      button(intelActions, '查看新获得的情报', () => navigate('intel'));
+    }
+
     if (s.overview) {
       const stats = add(section('全场局势'), 'dl');
       stats.className = 'overview-stats';
-      for (const [key, label] of Object.entries({
+      for (const [k, label] of Object.entries({
         players: '玩家总数', allied: '已结盟人数', alliances: '联盟数量', free: '自由玩家',
       })) {
         const item = add(stats, 'div');
         add(item, 'dt', label);
-        add(item, 'dd', s.overview[key]);
+        add(item, 'dd', s.overview[k]);
       }
     }
     if (s.active) {
@@ -1300,25 +1566,22 @@ function render(s) {
           : '自由博弈',
       );
       allianceProgress(team, s);
-      if (s.requests?.some((q) => ['pending', 'voting'].includes(q.status)))
-        button(team, '查看邀请与申请', () => navigate('team'));
+      const hasPending = s.requests?.some((q) => ['pending', 'voting'].includes(q.status));
+      const row = actionRow(team);
+      if (hasPending) button(row, '查看邀请与申请', () => navigate('team'));
       button(
-        team,
+        row,
         s.members.length > 1 ? '查看挑战' : '邀请队友',
         () => navigate('team'),
-        true,
+        Boolean(hasPending),
       );
     }
-    const intelList = Array.isArray(s.intel) ? s.intel : [];
-    const secretCount = intelList.filter(([id]) => !isStartingId(s, id)).length;
-    add(home, 'p', `我的秘密情报 ${secretCount} 条 · ${balance(s)}`);
-    const used = s.debits?.length || 0;
-    add(home, 'p', `个人验证已用 ${used} 次 · 剩余 ${Math.max(0, s.rules.checks - used)} 次`);
-    if (intelList.some(([id]) => !isStartingId(s, id) && unread(id)))
-      button(home, '查看新获得的情报', () => navigate('intel'));
+
     installGuide(home);
-    button(
-      home,
+    const footerActions = actionStack(home);
+    footerActions.classList.add('card-footer-actions');
+    const leaveDevice = button(
+      footerActions,
       '退出本机',
       async () => {
         if (!(await confirmAction('退出本机', '重新入场需要原玩家卡。', '确认退出本机'))) return;
@@ -1330,6 +1593,7 @@ function render(s) {
       },
       true,
     );
+    leaveDevice.classList.add('btn-subtle');
   }
   const nav = add(game, 'nav');
   for (const [to, title] of Object.entries(tabs)) {

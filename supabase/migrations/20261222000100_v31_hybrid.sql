@@ -849,12 +849,6 @@ begin
           return '{"error":"成员忙碌"}';
         end if;
         if not r.demo then
-          if cap is null and exists(select from rounds cross join lateral unnest(members) m where sid = s.id and team is not null
-             and not demo and began is not null and not m = any(returned) and m = any(group_ids) group by m
-             having count(*) >= (cfg ->> 'starts')::int or count(*) filter (where state = 'won') >= (cfg ->> 'wins')::int) then
-            update rounds set state = 'limit', ended = t where id = r.id;
-            return '{"error":"成员已达到挑战上限"}';
-          end if;
           if cap is not null then
             if remaining = 0 then
               update rounds set state = 'limit', ended = t where id = r.id;
