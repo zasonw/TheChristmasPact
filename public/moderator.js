@@ -628,7 +628,7 @@ function settings() {
   const limits = [
     input(body, '联盟开始上限', rules.starts, 1, 99),
     input(body, '联盟成功上限', rules.wins, 1, 99),
-    input(body, '个人验证上限（1–5，默认 3）', Math.min(5, Math.max(1, rules.checks ?? 3)), 1, 5),
+    input(body, '个人验证上限（1–5，默认 5）', Math.min(5, Math.max(1, rules.checks ?? 5)), 1, 5),
   ];
   const version = state.version;
   write(
@@ -800,7 +800,7 @@ async function generateV3World() {
   render();
   let lastRes = null;
   const variant = getV3Variant();
-  const checks = state.monitor?.rules?.checks ?? 3;
+  const checks = state.monitor?.rules?.checks ?? 5;
   try {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       v3Progress = `生成中…（第 ${attempt}/${maxAttempts} 次尝试）`;

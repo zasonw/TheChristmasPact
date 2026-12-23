@@ -248,7 +248,7 @@ export default {
         }
         const seed = body.seed != null && String(body.seed).trim() !== '' ? String(body.seed) : randomKey();
         const variant = body.variant === 'A' ? 'A' : body.variant === 'C15' ? 'C15' : (ctx.variant || 'C15');
-        const checks = body.checks ?? ctx.checks ?? 3;
+        const checks = body.checks ?? ctx.checks ?? 5;
         const attempt = generateV3Attempt({ roster: ctx.roster, seed, variant, checks });
         if (!attempt.passed) {
           return reply({

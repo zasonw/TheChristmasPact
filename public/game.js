@@ -407,7 +407,7 @@ async function launch(k, demo) {
     }
     const remaining = state.rules.checks - (state.debits?.length || 0);
     if (await confirmAction('#' + item + ' · ' + names[k],
-      `剩余验证 ${remaining} 次。开始扣 1 分，成功返还 2 分。`, '开始验证（−1分）')) send();
+      `剩余验证 ${remaining}/${state.rules.checks} 次。开始消耗 1 次并扣 1 分，成功返还 2 分。`, '开始验证（−1分）')) send();
   } else if (demo || await confirmAction('准备正式挑战', '全员准备后开始倒数。', '继续准备')) send();
   function send() {
     if (
@@ -847,7 +847,7 @@ function openRulesDialog(s) {
   const title = add(dialog, 'h3', '圣诞密约 · 玩法规则');
   title.id = 'rules-dialog-title';
   dialog.setAttribute('aria-labelledby', title.id);
-  const checks = s?.rules?.checks ?? 3;
+  const checks = s?.rules?.checks ?? 5;
   const items = [
     [
       '四种身份卡与结盟上限',
@@ -859,7 +859,7 @@ function openRulesDialog(s) {
     ],
     [
       '个人验证挑战（验证情报真假）',
-      `专属情报 100% 真实；秘密情报有真有假。为了确认某条秘密情报是真是假，每人有 ${checks} 次机会前往空闲 iPad A/B 台：手机取 8 位码 → 免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款个人记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假，失败净 -1 且真假未知。`,
+      `专属情报 100% 真实；秘密情报有真有假。为了确认某条秘密情报是真是假，每人共 ${checks} 次，iPad A/B 台共用，每条限一次：手机取 8 位码 → 免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款个人记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假，失败或超时照扣 1 次，净 -1，真假未知。`,
     ],
     [
       '积分平分与终局锁定',
@@ -1140,7 +1140,7 @@ function intelPage(s) {
       'p',
       '剩余验证 ' +
         remaining +
-        ' 次 · 每人每条仅一次。可输入别人分享的本场编号，查询和配对免费。',
+        ' 次（共 ' + s.rules.checks + ' 次）。A、B 台共用，每条限一次。可输入别人分享的本场编号，查询和配对免费。',
     ).className = 'meta-line';
     const input = field(box, '输入情报编号');
     input.inputMode = 'text';
@@ -1259,7 +1259,7 @@ function intelPage(s) {
         add(
           pairBox,
           'p',
-          '在主持人的验证台输入此码。配对免费，正式开始才扣 1 分。',
+          '在 A 或 B 台输入此码。配对免费，正式开始消耗 1 次并扣 1 分。',
         ).className = 'meta-line';
         const cd = add(pairBox, 'span');
         cd.className = 'countdown-pill';
@@ -1543,7 +1543,7 @@ function render(s) {
       'strong',
       s.managed ? `${netScore} 分` : `${used} 分`,
     ).className = 'stat-value';
-    add(tileScore, 'span', `剩余 ${rem} 次`).className = 'stat-sub';
+    add(tileScore, 'span', `剩余 ${rem}/${s.rules.checks} 次`).className = 'stat-sub';
 
     startingClue(home, s);
 

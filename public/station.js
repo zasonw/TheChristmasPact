@@ -152,8 +152,8 @@ function confirmCharge() {
   add(
     'p',
     token
-      ? '开始即扣 1 分。答错或超时也会扣分。'
-      : '开始扣 1 分。成功加 2 分，净赚 1 分。答错或超时净扣 1 分。',
+      ? '开始即用 1 次并扣 1 分。答错或超时也会扣分。'
+      : '开始消耗 1 次，扣 1 分。成功加 2 分，净赚 1 分。答错或超时净扣 1 分。',
   );
   const version = state.version;
   if (state.modern)

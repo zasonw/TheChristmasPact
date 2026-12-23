@@ -30,6 +30,7 @@ try {
     const id = await sql(
       "insert into pact_admin.sessions(title) values ('no-cap-trial') returning id v",
     );
+    assert.equal(await sql("select trial_rules->'checks' v from pact_admin.sessions where id=$1", id), 5);
     await sql("select pact_moderator_roster($1,'resize',4) v", id);
     const users = await sql("select pact_trial_admin($1,'setup') v", id);
     const keys = await Promise.all(
@@ -87,6 +88,17 @@ try {
       id,
     );
     assert.ok(secretCount >= 5, `Case A expected P01 to hold >=5 secret intels, got ${secretCount}`);
+    const items = await sql(
+      "select json_agg(num) v from pact_admin.intel where sid=$1 and tier='secret' and 1=any(owners)", id,
+    );
+    const verify = item => play(1, 'open', { kind: 'spot', item, nonce: crypto.randomUUID() });
+    for (const item of items.slice(0, 5)) {
+      ok(await verify(item), 'verification');
+      await sql("update pact_admin.rounds set began=now()-interval '1 minute', deadline=now()-interval '1 second' where sid=$1 and state='playing'", id);
+      assert.equal((await play(1)).round.state, 'expired');
+    }
+    assert.equal((await play(1)).debits.length, 5);
+    assert.match((await verify(items[5] ?? items[0])).error, /验证次数已用完/);
     console.log(`Case A PASS: cap IS NULL, P01 won 5 alliance challenges and holds ${secretCount} secret intels (no cap error)`);
   }
 

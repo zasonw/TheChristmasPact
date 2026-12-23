@@ -1813,7 +1813,7 @@ function buildTier2Library(fs, specs, worlds4, poolCfg, targetCount, rng) {
 // ---------------------------------------------------------------------------
 // 7. Main Entrypoint: generateV3Attempt({ roster, seed, variant, checks })
 // ---------------------------------------------------------------------------
-export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 3 }) {
+export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 }) {
   const t0 = performance.now();
   const normRoster = normalizeRoster(roster || []);
   const n = normRoster.length;
@@ -1821,7 +1821,7 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 3 })
     ? seed.toLowerCase()
     : sha256Hex(String(seed ?? `${Date.now()}:${Math.random()}`));
   const cleanVariant = variant === 'A' ? 'A' : 'C15';
-  const cleanChecks = Math.max(1, Math.min(5, Math.trunc(Number(checks) || 3)));
+  const cleanChecks = Math.max(1, Math.min(5, Math.trunc(Number(checks) || 5)));
 
   if (n < 10 || n > 40) {
     return {

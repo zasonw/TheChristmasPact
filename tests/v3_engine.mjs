@@ -92,7 +92,8 @@ console.log('[PASS] computeRosterHash matches Node SHA-256');
 // 4. Verify full V3.1 invariants across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40
 function generateWithRetry(roster, variant, baseSeed) {
   for (let i = 0; i < 20; i++) {
-    const res = generateV3Attempt({ roster, seed: `${baseSeed}-${i}`, variant, checks: 3 });
+    const res = generateV3Attempt({ roster, seed: `${baseSeed}-${i}`, variant });
+    if (res.passed) assert.equal(res.snapshot.config_params.checks_limit, 5);
     if (res.passed) return res;
   }
   throw new Error(`Failed to generate passing V3 attempt for N=${roster.length} (${variant}) in 20 tries`);
