@@ -238,6 +238,16 @@ function tick() {
         el.disabled = true;
       }
   }
+  for (const el of game.querySelectorAll('[data-lock-until]')) {
+    const leftLock = remaining(el.dataset.lockUntil);
+    el.textContent = leftLock > 0
+      ? `验证台暂未开放 · 还有 ${Math.floor(leftLock / 60)}:${String(leftLock % 60).padStart(2, '0')} 开放，请先交流结盟赢取情报`
+      : '验证台即将开放…';
+    if (!leftLock && !busy && el.dataset.synced !== '1') {
+      el.dataset.synced = '1';
+      sync();
+    }
+  }
   const r = state.round;
   if (!$('timer') || !r) return;
   const left = remaining(r.countdown || (r.watch ? r.switchAt : r.until));
@@ -816,9 +826,50 @@ function allianceProgress(root, s) {
     tip.className = 'zero-star-tip';
   }
 }
+function renderStationLockBanner(root, s) {
+  if (!s?.stationLocked) return null;
+  const banner = add(root, 'p');
+  banner.className = 'station-lock-banner';
+  if (s.stationUnlockAt) {
+    banner.dataset.lockUntil = s.stationUnlockAt;
+    banner.textContent = '验证台暂未开放，请先交流结盟赢取情报';
+  } else {
+    banner.textContent = '主持人临时锁定验证台，请先交流结盟';
+  }
+  return banner;
+}
+function openPresentClueDialog(clueIdText, clueText) {
+  if (document.querySelector('.present-clue-dialog[open]')) return;
+  const dialog = add(document.body, 'dialog');
+  dialog.className = 'present-clue-dialog';
+  dialog.setAttribute('aria-label', '大字出示情报');
+  const idEl = add(dialog, 'div', clueIdText);
+  idEl.className = 'present-clue-id';
+  const textEl = add(dialog, 'p', clueText);
+  textEl.className = 'present-clue-text';
+  const closeBtn = button(dialog, '关闭出示', () => dialog.close());
+  closeBtn.className = 'present-clue-close';
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+}
+function renderAllianceCombo(root, s) {
+  if (!s.members || s.members.length < 2 || !s.teamInfo?.length) return;
+  const uniqueRes = [...new Set(s.teamInfo.map((row) => row[1]).filter(Boolean))];
+  if (!uniqueRes.length) return;
+  const countLabel = { 1: '单资源', 2: '双资源', 3: '三资源', 4: '四资源' }[uniqueRes.length] || `${uniqueRes.length}资源`;
+  const box = add(root, 'div');
+  box.className = 'combo-summary';
+  add(box, 'strong', `当前资源组合：${uniqueRes.join(' + ')}（${countLabel}）`);
+  const notes = [];
+  if (uniqueRes.length === 1) notes.push('（单资源暂无组合）');
+  else if (uniqueRes.length === 4) notes.push('（四资源无奖池）');
+  if (uniqueRes.length < s.teamInfo.length) notes.push('（同类资源重复不增加组合数）');
+  if (notes.length) add(box, 'small', notes.join(' '));
+}
 function teamPage(s) {
   const box = section(s.members.length > 1 ? '联盟成员' : '尚未结盟');
   allianceProgress(box, s);
+  renderAllianceCombo(box, s);
   const { starts, wins } = s.rules;
   for (const [n, resource, busy, played, won] of s.teamInfo) {
     const limit = s.allianceLimit == null && (played >= starts || won >= wins);
@@ -941,6 +992,7 @@ function intelPage(s) {
   const remaining = Math.max(0, s.rules.checks - (s.debits?.length || 0));
   const list = new Map(s.intel);
   if (s.managed && s.active) {
+    renderStationLockBanner(box, s);
     add(
       box,
       'p',
@@ -1012,9 +1064,18 @@ function intelPage(s) {
   }
   if (selected && !s.managed) showDetail();
   function showDetail() {
+    const clueText = list.get(selected);
     const detail = section(
-      label(selected) + ' ' + (list.get(selected) || '转述情报'),
+      label(selected) + ' ' + (clueText || '转述情报'),
     );
+    if (clueText && !isStartingId(s, selected)) {
+      button(
+        detail,
+        '大字出示给队友看',
+        () => openPresentClueDialog(label(selected), clueText),
+        true,
+      );
+    }
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误'));
     else if (s.managed && isStartingId(s, selected))
@@ -1040,9 +1101,11 @@ function intelPage(s) {
         add(detail, 'strong').dataset.until = s.pair.until;
         button(detail, '取消配对', () => sync('unpair'), true);
       } else {
-        button(detail, '前往验证台 · 获取配对码', () =>
+        if (s.stationLocked) renderStationLockBanner(detail, s);
+        const pairBtn = button(detail, '前往验证台 · 获取配对码', () =>
           sync('pair', { item: selected }),
         );
+        if (s.stationLocked) pairBtn.disabled = true;
       }
     } else if (s.active) for (const k of ['spot', 'cards']) choices(detail, k);
   }
@@ -1119,6 +1182,9 @@ function render(s) {
   rulesBtn.className = 'secondary rules-btn';
   rulesBtn.type = 'button';
   add(bar, 'div').id = 'warning';
+  if (s.paused || !s.active || activeRound(r)) {
+    document.querySelector('.present-clue-dialog[open]')?.close();
+  }
   if (s.paused) {
     add(
       section('游戏已暂停'),
@@ -1171,6 +1237,9 @@ function render(s) {
             ' 分' +
             (s.final.consolation ? '（安慰池保底）' : ''),
         );
+        if (Number(s.final.pool_players) > 0) {
+          add(end, 'p', `本池共 ${s.final.pool_players} 人共同平分`);
+        }
         if (s.final.wish != null || s.final.wish_points != null) {
           const wishCard = add(end, 'div');
           wishCard.className = 'wish-reveal';

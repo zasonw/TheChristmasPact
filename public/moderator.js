@@ -59,6 +59,22 @@ function getBriefingMinutes() {
     state?.briefing ?? state?.briefing_minutes ?? state?.briefingMinutes;
   return typeof v === 'number' && !Number.isNaN(v) ? v : 5;
 }
+function getStationUnlockMinutes() {
+  const v = state?.stationUnlockMinutes ?? state?.station_unlock_minutes;
+  return typeof v === 'number' && !Number.isNaN(v) ? v : 5;
+}
+function stationLockLabel() {
+  if (!state?.stationLocked) return '验证台已开放';
+  if (state.stationUnlockAt) {
+    const unlockMs = Date.parse(state.stationUnlockAt);
+    if (now() >= unlockMs) return '验证台已开放';
+    const d = new Date(unlockMs);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `验证台已锁定 · ${hh}:${mm} 开放`;
+  }
+  return '验证台已临时锁定';
+}
 function el(root, tag, text, cls) {
   const item = document.createElement(tag);
   if (text != null) item.textContent = text;
@@ -180,6 +196,13 @@ function tick() {
     (state.start && !locked() && Date.parse(state.stop) - now() <= 120000
       ? '请提醒玩家确认盟友，即将自动锁定。'
       : '');
+  const badge = $('stationLockBadge');
+  if (badge) {
+    const label = stationLockLabel();
+    badge.textContent = label;
+    const isLocked = label !== '验证台已开放';
+    badge.className = 'station-lock-badge ' + (isLocked ? 'locked' : 'open');
+  }
 }
 setInterval(tick, 250);
 function network(bad) {
@@ -567,8 +590,8 @@ function settings() {
   );
   const duration = input(
     body,
-    '全场时长（分钟，10–180，默认 60）',
-    state.duration ?? 60,
+    '全场时长（分钟，10–180，默认 40）',
+    state.duration ?? 40,
     10,
     180,
   );
@@ -576,6 +599,13 @@ function settings() {
     body,
     '规则讲解时长（分钟，0–30，默认 5）',
     getBriefingMinutes(),
+    0,
+    30,
+  );
+  const stationUnlockInput = input(
+    body,
+    '验证台延迟开放（分钟，0–30，默认 5）',
+    getStationUnlockMinutes(),
     0,
     30,
   );
@@ -605,7 +635,7 @@ function settings() {
     body,
     '保存规则',
     () => {
-      if (![duration, briefingInput, ...limits].every((x) => x.reportValidity()))
+      if (![duration, briefingInput, stationUnlockInput, ...limits].every((x) => x.reportValidity()))
         return;
       const [starts, wins, checks] = limits.map((x) => x.valueAsNumber);
       localStorage.setItem('pact-v3-variant', variant.value);
@@ -616,6 +646,7 @@ function settings() {
         duration: duration.valueAsNumber,
         briefing: briefingInput.valueAsNumber,
         briefing_minutes: briefingInput.valueAsNumber,
+        stationUnlockMinutes: stationUnlockInput.valueAsNumber,
         starts,
         wins,
         checks,
@@ -998,7 +1029,7 @@ function overview() {
   el(
     box,
     'small',
-    `场次控制　/　${state.duration} 分钟（讲解 ${getBriefingMinutes()} 分钟）　·　方案 ${getV3Variant()}`,
+    `场次控制　/　${state.duration} 分钟（讲解 ${getBriefingMinutes()} 分钟 · 验证台延迟 ${getStationUnlockMinutes()} 分钟）　·　方案 ${getV3Variant()}`,
   );
   el(
     box,
@@ -1025,6 +1056,23 @@ function overview() {
           (people.length - entered.length) +
           ' 人　·　请核对玩家卡和验证台。',
   );
+  if (active && state.contentVersion === '3.0') {
+    const lockRow = el(box, 'div', null, 'station-lock-row');
+    const isLocked = stationLockLabel() !== '验证台已开放';
+    const badge = el(
+      lockRow,
+      'span',
+      stationLockLabel(),
+      'station-lock-badge ' + (isLocked ? 'locked' : 'open'),
+    );
+    badge.id = 'stationLockBadge';
+    write(
+      lockRow,
+      state.stationLocked ? '立即开放验证台' : '临时锁定验证台',
+      () => run(state.stationLocked ? 'unlockStation' : 'lockStation'),
+      state.stationLocked ? '' : 'secondary',
+    );
+  }
   const row = actions(box);
   if (!state.start) {
     const distribution = ['礼物', '星星', '糖果', '贺卡'].map(resource =>
@@ -1213,6 +1261,8 @@ const opsText = {
   cancelSession: '取消本场',
   finish: '提前结束',
   endBriefing: '结束讲解',
+  unlockStation: '开放验证台',
+  lockStation: '锁定验证台',
   pause: '暂停游戏',
   resume: '继续游戏',
   time: '调时',
@@ -1228,6 +1278,227 @@ const opsText = {
   dissolve: '解散联盟',
   saveV3Draft: '生成V3.1世界草稿',
 };
+const BALANCED_RESOURCES = ['礼物', '星星', '糖果', '贺卡'];
+let balancedTarget = 20;
+function computeBalancedPlan(people, targetN) {
+  const n = Math.min(40, Math.max(10, Math.floor(targetN)));
+  const base = Math.floor(n / 4);
+  const rem = n % 4;
+  const quotas = Object.fromEntries(
+    BALANCED_RESOURCES.map((r, i) => [r, base + (i < rem ? 1 : 0)]),
+  );
+  const byRes = new Map(BALANCED_RESOURCES.map((r) => [r, []]));
+  const extra = [];
+  for (const p of people) {
+    const bucket = byRes.get(p.resource);
+    if (bucket) bucket.push(p);
+    else extra.push(p);
+  }
+  const sortPriority = (a, b) =>
+    Number(Boolean(b.entered)) - Number(Boolean(a.entered)) ||
+    Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) ||
+    a.n - b.n;
+  const chosen = new Set();
+  const leftovers = [];
+  for (const r of BALANCED_RESOURCES) {
+    const list = (byRes.get(r) || []).sort(sortPriority);
+    const q = quotas[r];
+    for (let i = 0; i < list.length; i++) {
+      if (i < q) chosen.add(list[i].n);
+      else leftovers.push(list[i]);
+    }
+  }
+  leftovers.push(...extra);
+  leftovers.sort(sortPriority);
+  for (const p of leftovers) {
+    if (chosen.size >= n) break;
+    chosen.add(p.n);
+  }
+  const split = Object.fromEntries(BALANCED_RESOURCES.map((r) => [r, 0]));
+  for (const p of people) {
+    if (chosen.has(p.n) && Object.hasOwn(split, p.resource)) split[p.resource]++;
+  }
+  const changes = people
+    .filter((p) => chosen.has(p.n) !== Boolean(p.enabled))
+    .map((p) => ({
+      n: p.n,
+      enabled: chosen.has(p.n),
+      entered: Boolean(p.entered),
+      resource: p.resource,
+    }));
+  const disabledEntered = changes.filter((c) => !c.enabled && c.entered);
+  return { targetN: n, quotas, split, chosen, changes, disabledEntered };
+}
+function formatSplit(split) {
+  return BALANCED_RESOURCES.map((r) => `${r} ${split[r] ?? 0}`).join(' · ');
+}
+async function applyBalancedEnable(targetN, needExpand) {
+  if (!state || busy || offline) return;
+  ++latest;
+  busy = true;
+  clearTimeout(timer);
+  network(false);
+  let toggled = 0;
+  let failed = 0;
+  try {
+    let workingPeople = state.people || [];
+    if (needExpand && workingPeople.length < targetN && state.count >= targetN) {
+      const expandRes = await api('admin', 'control', {
+        sessionId: state.id,
+        op: 'setRoster',
+        n: targetN,
+        expected: state.rosterLimit,
+        actionId: crypto.randomUUID(),
+      });
+      if (expandRes.error) throw Error('setRoster');
+      const next = await api('admin', 'control', { op: 'status' });
+      state = next;
+      workingPeople = next.people || [];
+    }
+    const plan = computeBalancedPlan(workingPeople, targetN);
+    for (const c of plan.changes) {
+      const res = await api('admin', 'control', {
+        sessionId: state.id,
+        op: 'toggle',
+        n: c.n,
+        enabled: c.enabled,
+        actionId: crypto.randomUUID(),
+      });
+      if (res.error) failed++;
+      else toggled++;
+    }
+    modal.close();
+    flash = failed
+      ? `已切换 ${toggled} 张卡，${failed} 张未保存，请核对最新列表后重试。`
+      : `已均衡启用 ${plan.chosen.size} 张卡（切换 ${toggled} 张）· ${formatSplit(plan.split)}`;
+    setTimeout(() => (flash = ''), 4500);
+  } catch (e) {
+    if (e.cause === 403) {
+      logout('请使用专属链接打开');
+      return;
+    }
+    const msg = '批量调整未完成，请核对当前人数与卡片状态后重试。';
+    flash = msg;
+    if (modal.open) {
+      body.querySelector('.failure')?.remove();
+      el(body, 'p', msg, 'failure');
+    }
+    if (!e.cause) network(true);
+  } finally {
+    busy = false;
+    if (state) {
+      await refresh();
+      if (!modal.open) render();
+      network(offline);
+    }
+  }
+}
+function openBalancedConfirm(targetN, people) {
+  const maxAvailable = Math.min(40, state.count || people.length);
+  const needExpand = targetN > people.length && state.count >= targetN;
+  const plan = computeBalancedPlan(people, Math.min(targetN, people.length));
+  popup('一键均衡启用卡片');
+  if (targetN > maxAvailable) {
+    line(body, `当前仅初始化了 ${maxAvailable} 张卡，请先在「总览」初始化或追加玩家卡。`);
+    button(body, '返回', () => modal.close());
+    return;
+  }
+  const base = Math.floor(targetN / 4);
+  const rem = targetN % 4;
+  const targetQuota = Object.fromEntries(
+    BALANCED_RESOURCES.map((r, i) => [r, base + (i < rem ? 1 : 0)]),
+  );
+  line(body, `目标启用 ${targetN} 张卡（保留全部现有 P01–P${String(maxAvailable).padStart(2, '0')} 二维码与六位码）。`);
+  if (needExpand) {
+    line(body, `将先将本场人数上限从 ${people.length} 调至 ${targetN}，再自动均衡启用/停用。`);
+    line(body, '目标分配：' + formatSplit(targetQuota));
+  } else {
+    const toEnable = plan.changes.filter((c) => c.enabled).length;
+    const toDisable = plan.changes.filter((c) => !c.enabled).length;
+    line(body, '目标分配：' + formatSplit(plan.split));
+    line(
+      body,
+      plan.changes.length
+        ? `将仅切换 ${plan.changes.length} 张变动卡片（启用 ${toEnable} 张，暂停 ${toDisable} 张）。`
+        : '当前启用卡片已符合均衡方案，无需更改。',
+    );
+    if (plan.disabledEntered.length) {
+      el(
+        body,
+        'p',
+        '⚠ 将暂停已入场玩家：' + plan.disabledEntered.map((c) => name(c.n)).join('、'),
+        'v3-warning',
+      );
+    }
+  }
+  const row = actions(body);
+  button(row, '取消', () => modal.close());
+  const confirmBtn = write(
+    row,
+    needExpand || plan.changes.length ? '确认均衡启用' : '完成',
+    () => (needExpand || plan.changes.length ? applyBalancedEnable(targetN, needExpand) : modal.close()),
+    '',
+  );
+  confirmBtn.focus();
+}
+function renderBalancedEnableBar(people) {
+  const bar = el(view, 'section', null, 'balance-bar');
+  const head = el(bar, 'div', null, 'row');
+  el(head, 'h2', '一键均衡启用 N 张卡');
+  const curSplit = Object.fromEntries(BALANCED_RESOURCES.map((r) => [r, 0]));
+  let curEnabled = 0;
+  for (const p of people) {
+    if (p.enabled) {
+      curEnabled++;
+      if (Object.hasOwn(curSplit, p.resource)) curSplit[p.resource]++;
+    }
+  }
+  el(head, 'small', `当前已启用 ${curEnabled} 张 · ${formatSplit(curSplit)}`);
+  const controls = el(bar, 'div', null, 'inline balance-controls');
+  const lbl = el(controls, 'label', '启用人数（10–40）');
+  lbl.className = 'inline';
+  const numInput = el(lbl, 'input');
+  numInput.type = 'number';
+  numInput.inputMode = 'numeric';
+  numInput.min = 10;
+  numInput.max = 40;
+  numInput.value = balancedTarget;
+  const preview = el(bar, 'p', '');
+  const updatePreview = () => {
+    const val = numInput.valueAsNumber;
+    if (!Number.isInteger(val) || val < 10 || val > 40) {
+      preview.textContent = '请输入 10 至 40 之间的整数。';
+      return;
+    }
+    balancedTarget = val;
+    const base = Math.floor(val / 4);
+    const rem = val % 4;
+    const targetSplit = Object.fromEntries(
+      BALANCED_RESOURCES.map((r, i) => [r, base + (i < rem ? 1 : 0)]),
+    );
+    preview.textContent =
+      `目标分配：${formatSplit(targetSplit)}（复用现有 P01–P40 永久二维码与六位码，仅切换变动卡片）`;
+  };
+  numInput.oninput = updatePreview;
+  updatePreview();
+  const btn = write(
+    controls,
+    '均衡启用',
+    () => {
+      if (!numInput.reportValidity()) return;
+      openBalancedConfirm(numInput.valueAsNumber, people);
+    },
+    '',
+  );
+  if (state.start || !state.count) {
+    btn.dataset.locked = '1';
+    btn.disabled = true;
+    numInput.disabled = true;
+    preview.textContent = state.start
+      ? '开场后不可批量调整启用卡片。'
+      : '请先在「总览」初始化玩家卡。';
+  }
+}
 function csvEscape(v) {
   const s = String(v ?? '');
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -1325,7 +1596,8 @@ function render() {
       'secondary',
     );
   }
-  if (page === 1)
+  if (page === 1) {
+    renderBalancedEnableBar(people);
     table(
       ['玩家编号', '姓名／备注', '资源', '状态', '联盟', '验证净分', '操作'],
       people
@@ -1350,6 +1622,7 @@ function render() {
           (td) => button(td, '查看身份', () => person(r)),
         ]),
     );
+  }
   if (page === 2) {
     const teams = [...new Set(people.map((r) => r.team).filter(Boolean))];
     table(

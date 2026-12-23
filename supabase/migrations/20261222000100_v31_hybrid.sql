@@ -48,7 +48,33 @@ $$;
 -- 3. Additive schema changes (all private tables with RLS enabled and revoked from public/anon/authenticated).
 alter table pact_admin.sessions
   add column if not exists briefing_minutes integer not null default 5
-    check (briefing_minutes between 0 and 30);
+    check (briefing_minutes between 0 and 30),
+  add column if not exists station_unlock_minutes integer not null default 5
+    check (station_unlock_minutes between 0 and 30),
+  add column if not exists station_unlocked_early_at timestamptz,
+  add column if not exists station_locked_manual boolean not null default false;
+
+create or replace function pact_admin.station_lock_state(g pact_admin.sessions, now_at timestamptz)
+returns table(locked boolean, unlock_at timestamptz)
+language sql
+stable
+set search_path = ''
+as $$
+  with calc as (
+    select
+      coalesce(g.briefing_ended_at, g.started_at + make_interval(mins => g.briefing_minutes))
+        + make_interval(mins => g.station_unlock_minutes) as unlock_base,
+      (g.content_version = '3.0' and g.started_at is not null and now_at < pact_admin.stop(g)) as active_v3
+  )
+  select
+    coalesce(active_v3 and (g.station_locked_manual or (g.station_unlocked_early_at is null and now_at < unlock_base)), false),
+    case
+      when active_v3 and not g.station_locked_manual and g.station_unlocked_early_at is null and now_at < unlock_base
+        then unlock_base
+      else null
+    end
+  from calc
+$$;
 
 create table if not exists pact_admin.starting_clues (
   sid uuid not null references pact_admin.sessions(id) on delete cascade,
@@ -289,7 +315,8 @@ begin
   if old_num is not null and old_num <> 100 + player_no then raise exception 'Unexpected clue number'; end if;
 end $$;
 
--- 5. V3.0 dynamic scoring (supports C15 consolation pool + alive-only wish bonus) & score router.
+-- 5. V3.0 dynamic scoring (supports C15 consolation pool + alive-only wish bonus + pool_players) & score router.
+drop function if exists pact_admin.scores30(uuid);
 create or replace function pact_admin.scores30(g uuid)
 returns table(
   player int,
@@ -299,7 +326,8 @@ returns table(
   verification int,
   adjustment bigint,
   total numeric,
-  rank_no bigint
+  rank_no bigint,
+  pool_players int
 )
 language sql
 stable
@@ -333,6 +361,7 @@ with enrolled as (
   select
     i.n,
     p.label,
+    case when p.label is not null then count(*) over (partition by p.label)::int else 0 end as pool_players,
     coalesce(
       case when p.points > 0 then p.points / count(*) over (partition by p.label) else 0 end,
       0
@@ -365,7 +394,8 @@ select
   v,
   x,
   round(a + w + v + x, 2),
-  rank() over (order by a + w + v + x desc)
+  rank() over (order by a + w + v + x desc),
+  pool_players
 from parts
 $$;
 
@@ -384,10 +414,12 @@ language sql
 stable
 set search_path = pg_catalog, pact_admin
 as $$
-  select * from scores30(g)
+  select player, combination, alliance, wish_points, verification, adjustment, total, rank_no
+  from scores30(g)
   where exists(select from sessions where id = g and content_version = '3.0')
   union all
-  select * from scores27(g)
+  select player, combination, alliance, wish_points, verification, adjustment, total, rank_no
+  from scores27(g)
   where exists(select from sessions where id = g and content_version is distinct from '3.0')
 $$;
 
@@ -1084,38 +1116,58 @@ declare
   result jsonb;
   target int;
   station stations;
+  now_at timestamptz;
+  lock_locked boolean;
+  lock_unlock_at timestamptz;
 begin
   select * into game from sessions where id = (select sid from identities where credential = key_id) for update;
   select * into player from identities where sid = game.id and credential = key_id;
   if player.n is null then return '{"error":"凭证已失效，请重新入场"}'; end if;
+  now_at := moment(game);
+  select sl.locked, sl.unlock_at into lock_locked, lock_unlock_at from pact_admin.station_lock_state(game, now_at) sl;
   select * into station from stations where sid = game.id
-    order by (player_key is not distinct from key_id and valid_until > moment(game)) desc nulls last, closed_at nulls first limit 1;
+    order by (player_key is not distinct from key_id and valid_until > now_at) desc nulls last, closed_at nulls first limit 1;
   if game.paused_at is not null and op <> 'status' then return '{"error":"全场暂停中"}'; end if;
   if station.sid is null then
     result := pact_admin.directory_play(key_id, op, data);
-    if op = 'status' and game.content_version is not null
-      and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= moment(game) then
-      result := result || jsonb_build_object('final', (
-        select case
-          when game.content_version = '3.0' then
-            (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
-              'wish', player.wish,
-              'consolation', exists(
-                select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
-                where snap.sid = game.id and snap.status = 'frozen'
-                  and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
-                  and coalesce((pl ->> 'consolation')::boolean, false)
+    if op = 'status' then
+      result := result || jsonb_build_object(
+        'stationLocked', lock_locked,
+        'stationUnlockAt', lock_unlock_at,
+        'stationUnlockMinutes', game.station_unlock_minutes
+      );
+      if game.content_version is not null
+        and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= now_at then
+        result := result || jsonb_build_object('final', (
+          select case
+            when game.content_version = '3.0' then
+              (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
+                'wish', player.wish,
+                'pool_players', coalesce((
+                  select s3.pool_players
+                  from scores30(game.id) s3
+                  where s3.player = player.n
+                ), 0),
+                'consolation', exists(
+                  select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
+                  where snap.sid = game.id and snap.status = 'frozen'
+                    and coalesce(pl ->> 'id', pl ->> 'key') = scores.combination
+                    and coalesce((pl ->> 'consolation')::boolean, false)
+                )
               )
-            )
-          else
-            to_jsonb(scores) - 'rank_no' - 'wish_points'
-        end
-        from final_scores(game.id) scores where scores.player = player.n
-      ));
+            else
+              to_jsonb(scores) - 'rank_no' - 'wish_points'
+          end
+          from final_scores(game.id) scores where scores.player = player.n
+        ));
+      end if;
     end if;
     return result;
   end if;
   if op in ('lookup','pair') then
+    if op = 'pair' and lock_locked then
+      return '{"error":"验证台暂未开放，请先交流结盟赢取情报"}';
+    end if;
     if not pact_admin.consume_access_limit('player-' || op, game.id::text || ':' || player.n, 6) then
       return '{"error":"请求过多，请稍后再试"}';
     end if;
@@ -1127,8 +1179,8 @@ begin
       return '{"error":"这个编号目前无法验证"}';
     end if;
     if game.started_at is null
-       or moment(game) < coalesce(game.briefing_ended_at, game.started_at + make_interval(mins => game.briefing_minutes))
-       or moment(game) >= coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute')
+       or now_at < coalesce(game.briefing_ended_at, game.started_at + make_interval(mins => game.briefing_minutes))
+       or now_at >= coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute')
        or not exists(select from intel where sid = game.id and num = target and tier = 'secret' and cardinality(owners) > 0)
     then return '{"error":"这个编号目前无法验证"}'; end if;
     if op = 'lookup' then return '{"ok":true}'; end if;
@@ -1137,13 +1189,13 @@ begin
           and item = target and not demo and not leader = any(returned)) then return '{"error":"本条已尝试"}'; end if;
     if station.managed and (select count(*) from debits where not reversed and sid = game.id and n = player.n)
         >= (game.trial_rules ->> 'checks')::int then return '{"error":"验证次数已用完"}'; end if;
-    if station.player_key = key_id and station.valid_until > moment(game) then
+    if station.player_key = key_id and station.valid_until > now_at then
       return '{"error":"已配对，请在验证台继续"}';
     end if;
     update identities set
       pair_code = lpad((('x' || left(gen_random_uuid()::text, 8))::bit(32)::bigint % 100000000)::text, 8, '0'),
       pair_item = target,
-      pair_until = least(moment(game) + interval '2 minutes', coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute'))
+      pair_until = least(now_at + interval '2 minutes', coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute'))
     where credential = key_id;
     return '{"ok":true}';
   elsif op = 'unpair' then
@@ -1171,12 +1223,17 @@ begin
       );
     end if;
     if game.content_version is not null
-      and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= moment(game) then
+      and coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') <= now_at then
       result := result || jsonb_build_object('final', (
         select case
           when game.content_version = '3.0' then
             (to_jsonb(scores) - 'rank_no') || jsonb_build_object(
               'wish', player.wish,
+              'pool_players', coalesce((
+                select s3.pool_players
+                from scores30(game.id) s3
+                where s3.player = player.n
+              ), 0),
               'consolation', exists(
                 select from session_snapshots snap, jsonb_array_elements(snap.pools) pl
                 where snap.sid = game.id and snap.status = 'frozen'
@@ -1193,9 +1250,12 @@ begin
     result := result || jsonb_build_object(
       'station', true,
       'managed', station.managed,
-      'pair', case when player.pair_code is not null and player.pair_until > moment(game)
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', game.station_unlock_minutes,
+      'pair', case when player.pair_code is not null and player.pair_until > now_at
         then jsonb_build_object('code', player.pair_code, 'item', player.pair_item, 'until', player.pair_until) end,
-      'paired', case when station.player_key = key_id and station.valid_until > moment(game)
+      'paired', case when station.player_key = key_id and station.valid_until > now_at
         and station.attempt is null then station.item end
     );
     if result #>> '{round,state}' = 'playing' and result #>> '{round,kind}' in ('spot','cards') then
@@ -1205,7 +1265,7 @@ begin
   return result;
 end $function$;
 
--- 8. Station functions upgraded for briefing_minutes & is_modern_version.
+-- 8. Station functions upgraded for briefing_minutes, station_lock_state & is_modern_version.
 create or replace function public.pact_station(station_key uuid, op text default 'status'::text, data jsonb default '{}'::jsonb)
 returns jsonb
 language plpgsql
@@ -1220,11 +1280,14 @@ declare
   current_round jsonb;
   response jsonb;
   now_at timestamptz;
+  lock_locked boolean;
+  lock_unlock_at timestamptz;
 begin
   select * into game from sessions where id = (select sid from stations where token = station_key) for update;
   select * into desk from stations where sid = game.id and token = station_key;
   if not found then return '{"error":"验证台已关闭，请主持人重新开启"}'; end if;
   now_at := moment(game);
+  select sl.locked, sl.unlock_at into lock_locked, lock_unlock_at from pact_admin.station_lock_state(game, now_at) sl;
   if game.paused_at is not null and op <> 'status' then return '{"error":"全场暂停中"}'; end if;
   if desk.valid_until <= now_at or not exists(select from identities where credential = desk.player_key) then
     desk.player_key := null;
@@ -1235,6 +1298,7 @@ begin
       or now_at >= coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute') then
       return '{"error":"当前不在游戏时段"}';
     end if;
+    if lock_locked then return '{"error":"验证台暂未开放"}'; end if;
     update identities set pair_code = null where sid = game.id and pair_code = upper(data ->> 'code')
       and pair_until > now_at and credential is not null returning * into player;
     if not found then return '{"error":"配对码无效或已过期"}'; end if;
@@ -1242,12 +1306,21 @@ begin
       valid_until = least(now_at + interval '5 minutes', coalesce(game.ended_early_at, game.started_at + game.duration_minutes * interval '1 minute'))
       where token = station_key returning * into desk;
   end if;
-  if desk.player_key is null then return '{"idle":true}'; end if;
+  if desk.player_key is null then
+    return jsonb_build_object(
+      'idle', true,
+      'now', now_at,
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', game.station_unlock_minutes
+    );
+  end if;
   select * into player from identities where credential = desk.player_key;
   if op not in ('pair','status') and data ->> 'pair' is distinct from desk.valid_until::text then
     return '{"error":"配对已更换，请刷新"}';
   end if;
   if op = 'start' and desk.attempt is null then
+    if lock_locked then return '{"error":"验证台暂未开放"}'; end if;
     if data ->> 'kind' not in ('spot','cards') or data ->> 'kind' is null then
       return '{"error":"请选择个人验证游戏"}';
     end if;
@@ -1273,10 +1346,25 @@ begin
   end if;
   if op = 'clear' and coalesce(current_round ->> 'state', '') <> 'playing' then
     update stations set player_key = null, item = null, attempt = null, valid_until = null where token = station_key;
-    return '{"idle":true}';
+    return jsonb_build_object(
+      'idle', true,
+      'now', now_at,
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', game.station_unlock_minutes
+    );
   end if;
-  return jsonb_build_object('n', player.n, 'item', desk.item, 'rules', game.trial_rules,
-    'pair', desk.valid_until::text, 'now', snapshot -> 'now', 'round', current_round);
+  return jsonb_build_object(
+    'n', player.n,
+    'item', desk.item,
+    'rules', game.trial_rules,
+    'pair', desk.valid_until::text,
+    'now', snapshot -> 'now',
+    'round', current_round,
+    'stationLocked', lock_locked,
+    'stationUnlockAt', lock_unlock_at,
+    'stationUnlockMinutes', game.station_unlock_minutes
+  );
 end $function$;
 
 create or replace function pact_admin.station_worker_action(operation text, payload jsonb, game pact_admin.sessions)
@@ -1289,15 +1377,30 @@ declare
   person int;
   chosen text;
   moment timestamptz := pact_admin.moment(game);
+  lock_locked boolean;
+  lock_unlock_at timestamptz;
   response jsonb;
 begin
+  select sl.locked, sl.unlock_at into lock_locked, lock_unlock_at from pact_admin.station_lock_state(game, moment) sl;
   if game.started_at is null or moment < coalesce(game.briefing_ended_at, game.started_at + make_interval(mins => game.briefing_minutes)) then
-    if operation = 'status' then return '{"idle":true,"waiting":true}'; end if;
+    if operation = 'status' then
+      return jsonb_build_object(
+        'idle', true,
+        'waiting', true,
+        'now', moment,
+        'stationLocked', lock_locked,
+        'stationUnlockAt', lock_unlock_at,
+        'stationUnlockMinutes', game.station_unlock_minutes
+      );
+    end if;
     return pact_admin.access_error('NOT_ACTIVE');
   end if;
   select * into desk from pact_admin.stations where sid = game.id and lane = payload ->> 'lane' and closed_at is null;
   if not found then return pact_admin.access_error('INVALID_LINK', 403); end if;
   if game.paused_at is not null and operation <> 'status' then return '{"error":"全场暂停中"}'; end if;
+  if operation in ('pair','start') and lock_locked then
+    return '{"error":"验证台暂未开放"}';
+  end if;
   if operation = 'start' and pact_admin.is_modern_version(game.content_version) and payload ->> 'version' is distinct from game.revision::text then
     return '{"error":"计时已更新，请重新确认","stale":true}';
   end if;
@@ -1336,6 +1439,15 @@ begin
   if response ? 'round' and jsonb_typeof(response -> 'round') = 'object' then
     response := jsonb_set(response, '{round}', (response -> 'round') - 'truth' - 'solution' - 'answers');
   end if;
+  if response ? 'idle' then
+    response := response || jsonb_build_object(
+      'lane', desk.lane,
+      'now', moment,
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', game.station_unlock_minutes
+    );
+  end if;
   if response ? 'n' then
     select kind into chosen from pact_admin.gifts where sid = game.id and n = (response ->> 'n')::int and item = (response ->> 'item')::int;
     response := response || jsonb_build_object(
@@ -1347,6 +1459,9 @@ begin
       'version', game.revision,
       'modern', pact_admin.is_modern_version(game.content_version),
       'remaining', (game.trial_rules ->> 'checks')::int - (select count(*) from pact_admin.debits where sid = game.id and n = (response ->> 'n')::int and not reversed),
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', game.station_unlock_minutes,
       'rules', case when pact_admin.is_modern_version(game.content_version) then
         coalesce((select timing from pact_admin.rounds where id = (response #>> '{round,id}')::uuid),
           jsonb_build_object('watch', game.timers -> (chosen || 'Watch'), 'answer', game.timers -> (chosen || 'Answer')))
@@ -1391,11 +1506,13 @@ declare
   card_count int; new_count int; attendance int;
   current_hash text; snap session_snapshots; snap_payload jsonb;
   t2_total int; t2_true int; t2_false int; t2_unique_fk int; t2_unique_num int;
-  briefing_val int; checks_val int; variant_val text; mode_val text; starts_val int; wins_val int;
+  briefing_val int; station_unlock_val int; checks_val int; variant_val text; mode_val text; starts_val int; wins_val int;
+  lock_locked boolean; lock_unlock_at timestamptz;
   dissolve_members int[];
 begin
   select * into strict g from sessions order by created_at desc, id desc limit 1 for update;
   t := moment(g);
+  select sl.locked, sl.unlock_at into lock_locked, lock_unlock_at from pact_admin.station_lock_state(g, t) sl;
   select count(*) into attendance
   from identities i
   left join cards c using(n)
@@ -1461,6 +1578,11 @@ begin
       'extended', g.extended,
       'briefing', g.briefing_minutes,
       'briefingMinutes', g.briefing_minutes,
+      'stationLocked', lock_locked,
+      'stationUnlockAt', lock_unlock_at,
+      'stationUnlockMinutes', g.station_unlock_minutes,
+      'stationLockedManual', g.station_locked_manual,
+      'stationUnlockedEarlyAt', g.station_unlocked_early_at,
       'contentVersion', g.content_version,
       'variant', coalesce(g.trial_rules ->> 'variant', 'C15'),
       'rosterHash', current_hash,
@@ -1551,7 +1673,7 @@ begin
     if op in ('timers','rules') and (p ->> 'version')::int is distinct from g.revision then
       raise exception 'Stale settings';
     end if;
-    if op in ('pause','resume','time','dissolve','cancelRound','endBriefing') and (g.started_at is null or t >= stop(g)) then
+    if op in ('pause','resume','time','dissolve','cancelRound','endBriefing','unlockStation','lockStation') and (g.started_at is null or t >= stop(g)) then
       raise exception 'Not running';
     end if;
     if op in ('time','endBriefing') and g.paused_at is not null then
@@ -1663,6 +1785,7 @@ begin
       update sessions set timers = cfg, revision = revision + 1 where id = g.id;
     elsif op = 'rules' then
       briefing_val := coalesce((p ->> 'briefing')::int, (p ->> 'briefingMinutes')::int, (p ->> 'briefing_minutes')::int, g.briefing_minutes);
+      station_unlock_val := coalesce((p ->> 'stationUnlockMinutes')::int, (p ->> 'station_unlock_minutes')::int, g.station_unlock_minutes);
       checks_val := coalesce((p ->> 'checks')::int, (g.trial_rules ->> 'checks')::int, 3);
       variant_val := coalesce(nullif(p ->> 'variant', ''), g.trial_rules ->> 'variant', 'C15');
       mode_val := coalesce(nullif(p ->> 'mode', ''), g.edition);
@@ -1674,6 +1797,7 @@ begin
         or jsonb_typeof(p -> 'extended') <> 'boolean'
         or coalesce((p ->> 'duration')::int, 0) not between 10 and 180
         or briefing_val not between 0 and 30
+        or station_unlock_val not between 0 and 30
         or checks_val not between 1 and 5
         or variant_val not in ('C15', 'A')
         or mode_val not in ('H', 'I', 'J')
@@ -1700,13 +1824,14 @@ begin
           ),
           duration_minutes = (p ->> 'duration')::int,
           briefing_minutes = briefing_val,
+          station_unlock_minutes = station_unlock_val,
           extended = (p ->> 'extended')::boolean,
           revision = revision + 1
       where id = g.id;
 
-      diff := concat_ws(' / ', g.edition, g.duration_minutes, g.briefing_minutes, g.trial_rules -> 'games', g.trial_rules -> 'checks', coalesce(g.trial_rules ->> 'variant', 'C15'), g.extended)
+      diff := concat_ws(' / ', g.edition, g.duration_minutes, g.briefing_minutes, g.station_unlock_minutes, g.trial_rules -> 'games', g.trial_rules -> 'checks', coalesce(g.trial_rules ->> 'variant', 'C15'), g.extended)
         || ' → '
-        || concat_ws(' / ', mode_val, p ->> 'duration', briefing_val, p -> 'games', checks_val, variant_val, p ->> 'extended');
+        || concat_ws(' / ', mode_val, p ->> 'duration', briefing_val, station_unlock_val, p -> 'games', checks_val, variant_val, p ->> 'extended');
     elsif op = 'endBriefing' then
       if g.started_at is null or g.ended_early_at is not null or g.retired_at is not null then
         return access_error('NOT_ACTIVE');
@@ -1715,6 +1840,17 @@ begin
       where id = g.id and briefing_ended_at is null
         and t < started_at + make_interval(mins => g.briefing_minutes);
       diff := '讲解阶段 → 正式开始';
+    elsif op = 'unlockStation' then
+      update sessions
+      set station_unlocked_early_at = clock_timestamp(),
+          station_locked_manual = false
+      where id = g.id;
+      diff := '验证台 → 立即开放';
+    elsif op = 'lockStation' then
+      update sessions
+      set station_locked_manual = true
+      where id = g.id;
+      diff := '验证台 → 临时锁定';
     elsif op = 'pause' then
       if g.paused_at is not null then raise exception 'Already paused'; end if;
       update sessions set paused_at = t where id = g.id;
@@ -1722,7 +1858,12 @@ begin
     elsif op in ('resume','finish') then
       if g.paused_at is not null then
         elapsed := clock_timestamp() - t;
-        update sessions set paused_at = null, started_at = started_at + elapsed, briefing_ended_at = briefing_ended_at + elapsed where id = g.id;
+        update sessions
+        set paused_at = null,
+            started_at = started_at + elapsed,
+            briefing_ended_at = briefing_ended_at + elapsed,
+            station_unlocked_early_at = station_unlocked_early_at + elapsed
+        where id = g.id;
         update rounds set began = began + elapsed, deadline = deadline + elapsed where sid = g.id and state in ('playing','waiting') and deadline > t;
         update requests set expires = expires + elapsed where sid = g.id and expires > t and status in ('pending','voting');
         update identities set pair_until = pair_until + elapsed where sid = g.id and pair_until > t;
@@ -1792,7 +1933,8 @@ begin
         set timers = g.timers,
             extended = g.extended,
             duration_minutes = g.duration_minutes,
-            briefing_minutes = g.briefing_minutes
+            briefing_minutes = g.briefing_minutes,
+            station_unlock_minutes = g.station_unlock_minutes
         where id = k;
         if exists(select from event_content where version = '2.7') then
           perform apply_edition(k, g.edition);
@@ -1872,6 +2014,7 @@ end $$;
 revoke all on function
   pact_admin.is_modern_version(text),
   pact_admin.compute_roster_hash(uuid),
+  pact_admin.station_lock_state(pact_admin.sessions, timestamptz),
   pact_admin.snapshot_time(),
   pact_admin.freeze_pact29_roster(),
   pact_admin.pact29_remaining(uuid, int[]),

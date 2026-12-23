@@ -75,12 +75,24 @@ function pairScreen() {
     return;
   }
   show('验证一条情报', '请从自己手机的「情报」页面获取配对码。');
+  if (state.stationLocked) {
+    const banner = add('p', '');
+    banner.className = 'station-lock-banner';
+    if (state.stationUnlockAt) {
+      banner.dataset.lockUntil = state.stationUnlockAt;
+      banner.textContent = '验证台暂未开放，请先交流结盟赢取情报';
+    } else {
+      banner.textContent = '主持人临时锁定验证台，请先交流结盟';
+    }
+  }
   const field = add('input', '');
   field.placeholder = '8 位配对码';
   field.inputMode = 'numeric';
   field.autocomplete = 'off';
   field.maxLength = 8;
-  action('确认配对', () => sync('pair', { code: field.value.trim() }));
+  field.disabled = Boolean(state.stationLocked);
+  const btn = action('确认配对', () => sync('pair', { code: field.value.trim() }));
+  btn.disabled = Boolean(state.stationLocked);
   if (!token) action('测试小游戏', () => openPractice('station'), true);
 }
 function menu() {
@@ -312,6 +324,23 @@ function tick() {
           ':' +
           String(left % 60).padStart(2, '0'));
   }
+  for (const el of panel.querySelectorAll('[data-lock-until]')) {
+    const nowMs = state.now
+      ? Date.parse(state.now) + performance.now() - syncedAt
+      : Date.now();
+    const leftLock = Math.max(
+      0,
+      Math.ceil((Date.parse(el.dataset.lockUntil) - nowMs) / 1000),
+    );
+    el.textContent =
+      leftLock > 0
+        ? `验证台暂未开放 · 还有 ${Math.floor(leftLock / 60)}:${String(leftLock % 60).padStart(2, '0')} 开放，请先交流结盟赢取情报`
+        : '验证台即将开放…';
+    if (!leftLock && !busy && el.dataset.synced !== '1') {
+      el.dataset.synced = '1';
+      sync();
+    }
+  }
   const r = state?.round;
   if (r?.state !== 'playing' || locked) return;
   const now = Date.parse(state.now) + performance.now() - syncedAt;
@@ -387,6 +416,8 @@ async function sync(op = 'status', data = {}) {
       state.round,
       state.gift,
       state.waiting,
+      state.stationLocked,
+      state.stationUnlockAt,
     ]);
     if (signature !== next || locked) {
       signature = next;

@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import {
   computePools,
   recommendedTier2Count,
   computeRosterHash,
   generateV3Attempt,
-  SETS,
-  RES_ZH,
 } from '../v3/engine.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ENGINE_PATH = path.resolve(__dirname, '../v3/engine.js');
+
 const RES_LIST = ['礼物', '星星', '糖果', '贺卡'];
+const DIRECT_FAMS = new Set([
+  'alive_dead', 'exact_val', 'ranked', 'alive_thresh',
+  'cmp_alive', 'pair_liveness', 'resource_stats', 'global_val',
+]);
 
 function makeRoster(n) {
   const roster = [];
@@ -22,7 +31,7 @@ function makeRoster(n) {
 }
 
 // 1. Verify N = 10..40 pool monotonicity and C15 / A consolation math
-const testNs = [10, 12, 16, 20, 25, 29, 30, 35, 39, 40];
+const testNs = [10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40];
 let prevP = null;
 let prevT = null;
 for (let n = 10; n <= 40; n++) {
@@ -43,7 +52,6 @@ for (let n = 10; n <= 40; n++) {
   prevP = c15.pairValues;
   prevT = c15.tripleValues;
 }
-// Verify strict growth across anchor Ns
 for (let i = 0; i < testNs.length - 1; i++) {
   const p1 = computePools(testNs[i], 'C15');
   const p2 = computePools(testNs[i + 1], 'C15');
@@ -81,7 +89,7 @@ assert.equal(h1, expectedSha, 'Pure-JS SHA-256 must match Node crypto');
 assert.equal(h1, h2, 'computeRosterHash must be order & alias independent');
 console.log('[PASS] computeRosterHash matches Node SHA-256');
 
-// 4. Verify full V3.1 invariants across N = 10, 12, 16, 20, 25, 29, 30, 35, 39, 40
+// 4. Verify full V3.1 invariants across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40
 function generateWithRetry(roster, variant, baseSeed) {
   for (let i = 0; i < 20; i++) {
     const res = generateV3Attempt({ roster, seed: `${baseSeed}-${i}`, variant, checks: 3 });
@@ -90,11 +98,15 @@ function generateWithRetry(roster, variant, baseSeed) {
   throw new Error(`Failed to generate passing V3 attempt for N=${roster.length} (${variant}) in 20 tries`);
 }
 
+let sample20 = null;
+const shareReport = {};
+
 for (const n of testNs) {
   const variant = n === 25 ? 'A' : 'C15';
   const roster = makeRoster(n);
   const res = generateWithRetry(roster, variant, `test-n${n}`);
   const { audit, snapshot } = res;
+  if (n === 20) sample20 = snapshot;
   assert.equal(res.passed, true);
   assert.equal(res.retryable, false);
   assert.equal(snapshot.roster_n, n);
@@ -125,14 +137,25 @@ for (const n of testNs) {
     assert.equal(dt.points, poolCfg.consolationTriple);
   }
 
-  // (c) Tier-1 checks: K_t1 = min(8, n), zero dead-pool comparisons, MAP caps
+  // (c) Tier-1 checks: K_t1 = min(8, n), zero dead-pool comparisons, MAP caps, zero prefix/wish/grammar bugs
   const kT1 = Math.min(8, n);
   assert.equal(snapshot.tier1_clues.length, n);
   const poolHints = snapshot.tier1_clues.filter((c) => c.category === 'pool_hint');
   const tableHints = snapshot.tier1_clues.filter((c) => c.category === 'table_info');
   assert.equal(poolHints.length, kT1);
   assert.equal(tableHints.length, n - kT1);
-  // Zero dead-pool comparisons in Tier-1
+
+  for (const h of snapshot.tier1_clues) {
+    assert.ok(!h.clue.includes('场上资讯'), `Forbidden prefix in Tier-1 @ N=${n}: ${h.clue}`);
+    assert.ok(!h.clue.includes('愿望'), `Forbidden wish leak in Tier-1 @ N=${n}: ${h.clue}`);
+    assert.ok(!/比.*相同/.test(h.clue), `Grammar bug in Tier-1 @ N=${n}: ${h.clue}`);
+    assert.ok(!/单个联盟人数上限/.test(h.clue), `Redundant cap clue in Tier-1 @ N=${n}: ${h.clue}`);
+    const spreadMatch = h.clue.match(/最多的资源有\s*(\d+)\s*人.*?最少的资源有\s*(\d+)\s*人/);
+    if (spreadMatch) {
+      assert.notEqual(spreadMatch[1], spreadMatch[2], `Trivial equal spread clue @ N=${n}: ${h.clue}`);
+    }
+    assert.ok(h.clue.endsWith('。'), `Tier-1 clue should end with 。 @ N=${n}: ${h.clue}`);
+  }
   for (const h of poolHints) {
     if (h.predicate.fam === 'cmp_alive_pair') {
       const [, a, b] = h.predicate.desc;
@@ -141,11 +164,9 @@ for (const n of testNs) {
       assert.ok(snapshot.pools[a].points > snapshot.pools[b].points, 'False Tier-1 comparison');
     }
   }
-  // Strict MAP & true-world leakage caps
   assert.ok(audit.best_triple_acc <= 0.35 && audit.best_triple_map <= 0.35);
   assert.ok(audit.alive_triple_acc <= 0.30 && audit.alive_triple_map <= 0.30);
   assert.ok(audit.alive_pair_acc <= 0.30 && audit.alive_pair_map <= 0.30);
-  // Unique table_info clues
   const tableTexts = new Set(tableHints.map((c) => c.clue));
   assert.equal(tableTexts.size, tableHints.length, 'Duplicate table_info clue');
 
@@ -156,27 +177,45 @@ for (const n of testNs) {
     assert.notEqual(dw.best_triple, bestTriW0, `Decoy world shares best_tri ${bestTriW0}`);
   }
 
-  // (e) Tier-2: exact count, exact 50/50 split on ALL 4 worlds, unique fact_key & clue text
+  // (e) Tier-2: exact count, exact 50/50 split on ALL 4 worlds, unique fact_key & clue text,
+  //             polished wording, zero inverse alive/dead pairs, stratified direct share >= 55%
   const expectedT2 = recommendedTier2Count(n);
   assert.equal(snapshot.tier2_clues.length, expectedT2);
   const half = expectedT2 / 2;
   const fkSet = new Set();
   const txtSet = new Set();
   const worldSup = [0, 0, 0, 0];
+  let directCount = 0;
+  let directTrue = 0;
   for (const c of snapshot.tier2_clues) {
     assert.ok(!fkSet.has(c.fact_key), `Duplicate fact_key: ${c.fact_key}`);
     fkSet.add(c.fact_key);
     assert.ok(!txtSet.has(c.clue), `Duplicate clue text: ${c.clue}`);
     txtSet.add(c.clue);
+    assert.ok(!c.clue.includes('拥有主奖池'), `Old clunky wording in Tier-2: ${c.clue}`);
+    assert.ok(!c.clue.includes('均没有主奖池'), `Old clunky wording in Tier-2: ${c.clue}`);
+    assert.ok(c.clue.endsWith('。'), `Tier-2 clue should end with 。: ${c.clue}`);
     assert.equal(c.truth, Boolean(c.decoy_mask & 8));
     if (c.decoy_mask & 8) worldSup[0]++;
     if (c.decoy_mask & 4) worldSup[1]++;
     if (c.decoy_mask & 2) worldSup[2]++;
     if (c.decoy_mask & 1) worldSup[3]++;
+    if (DIRECT_FAMS.has(c.predicate.fam)) {
+      directCount++;
+      if (c.truth) directTrue++;
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    assert.ok(!(fkSet.has(`alive:${i}:0:0`) && fkSet.has(`dead:${i}:0:0`)), `Inverse alive/dead pair for ${i}`);
   }
   assert.deepEqual(worldSup, [half, half, half, half], `Asymmetric 4-world support at N=${n}: ${worldSup}`);
+  const directShare = directCount / expectedT2;
+  shareReport[n] = { directCount, expectedT2, pct: +(directShare * 100).toFixed(1), directTrue, directFalse: directCount - directTrue };
+  assert.ok(directShare >= 0.55, `Tier-2 direct share too low at N=${n}: ${(directShare * 100).toFixed(1)}%`);
 }
-console.log('[PASS] All V3.1 invariants verified across N = 10, 12, 16, 20, 25, 29, 30, 35, 39, 40');
+console.log('[PASS] All V3.1 invariants verified across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40');
+console.log('[STRATIFIED] Direct-clue share N=18:', `${shareReport[18].directCount}/${shareReport[18].expectedT2} (${shareReport[18].pct}%, T=${shareReport[18].directTrue}/F=${shareReport[18].directFalse})`);
+console.log('[STRATIFIED] Direct-clue share N=20:', `${shareReport[20].directCount}/${shareReport[20].expectedT2} (${shareReport[20].pct}%, T=${shareReport[20].directTrue}/F=${shareReport[20].directFalse})`);
 
 // 5. Determinism check
 const detRoster = makeRoster(30);
@@ -190,7 +229,30 @@ if (det1.passed) {
 }
 console.log('[PASS] Deterministic generation verified');
 
-// 6. Benchmark 10 attempts at N=30 (Workers Free 10ms CPU budget check)
+// 6. True cold-start (fresh Node subprocess + dynamic import) AND warm CPU benchmarks
+const coldOut = execFileSync(
+  process.execPath,
+  [
+    '--input-type=module',
+    '-e',
+    `
+      const t0 = performance.now();
+      const { generateV3Attempt } = await import(${JSON.stringify('file://' + ENGINE_PATH)});
+      const tImp = performance.now();
+      const resList = ['礼物', '星星', '糖果', '贺卡'];
+      const roster = Array.from({ length: 20 }, (_, i) => ({ player_no: i + 1, resource: resList[i % 4], wish: resList[(i + 1) % 4] }));
+      const r = generateV3Attempt({ roster, seed: 'fresh-cold-n20', variant: 'C15', checks: 3 });
+      const tEnd = performance.now();
+      console.log(JSON.stringify({ importMs: +(tImp - t0).toFixed(2), coldCallMs: +(tEnd - tImp).toFixed(2), cpuMs: r.audit.cpu_ms, passed: r.passed, directShare: r.audit.t2_direct_share ?? null }));
+    `,
+  ],
+  { encoding: 'utf8' }
+).trim();
+const coldStats = JSON.parse(coldOut);
+const coldDirectStr = coldStats.directShare === null ? 'n/a' : `${(coldStats.directShare * 100).toFixed(1)}%`;
+console.log(`[BENCH-COLD] Fresh import + first call @ N=20: import=${coldStats.importMs}ms, firstCall=${coldStats.coldCallMs}ms, auditCpu=${coldStats.cpuMs}ms, passed=${coldStats.passed}, direct=${coldDirectStr}`);
+assert.equal(coldStats.passed, true, 'Cold-start benchmark seed should produce a passing snapshot');
+
 const benchRoster = makeRoster(30);
 const times = [];
 let passCount = 0;
@@ -205,8 +267,21 @@ const sorted = [...times].sort((a, b) => a - b);
 const median = (sorted[4] + sorted[5]) / 2;
 const maxMs = sorted[sorted.length - 1];
 console.log(
-  `[BENCH] 10 attempts @ N=30: pass=${passCount}/10, median=${median.toFixed(2)}ms, max=${maxMs.toFixed(2)}ms`
+  `[BENCH-WARM] 10 attempts @ N=30: pass=${passCount}/10, median=${median.toFixed(2)}ms, max=${maxMs.toFixed(2)}ms`
 );
-assert.ok(median < 15, `Median attempt time too slow for Workers Free: ${median.toFixed(2)}ms`);
+assert.ok(coldStats.coldCallMs < 35, `Cold-start call regressed: ${coldStats.coldCallMs}ms`);
+assert.ok(median < 10, `Median warm attempt time too slow for Workers Free: ${median.toFixed(2)}ms`);
 assert.ok(passCount >= 5, `Pass rate too low: ${passCount}/10`);
-console.log('[ALL TESTS PASSED]');
+
+// 7. Print 20-player Tier-1 (all 20) and Tier-2 (first 20) for human readability review
+console.log('\n=== SAMPLE N=20 TIER-1 (ALL 20) ===');
+for (const c of sample20.tier1_clues) {
+  console.log(`${c.clue_code} [P${String(c.player_no).padStart(2, '0')} ${c.category === 'pool_hint' ? 'POOL ' : 'TABLE'}] ${c.clue}`);
+}
+console.log('\n=== SAMPLE N=20 TIER-2 (FIRST 20) ===');
+for (const c of sample20.tier2_clues.slice(0, 20)) {
+  const tag = DIRECT_FAMS.has(c.predicate.fam) ? 'DIR' : 'DED';
+  console.log(`T2-${String(c.num).padStart(2, '0')} [${tag} ${c.truth ? 'T' : 'F'} ${c.predicate.fam}] ${c.clue}`);
+}
+
+console.log('\n[ALL TESTS PASSED]');
