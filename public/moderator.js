@@ -1112,17 +1112,45 @@ function overview() {
       '',
     );
   else if (!state.start) {
-    if (!state.admission) write(box, '开放入场', () => run('open'), '');
-    else {
-      const n = state.attendance ?? entered.length;
-      const formal = n >= 10 && n <= 40;
+    const enabledCount = state.enabledCount ?? people.filter((p) => p.enabled).length;
+    const formal = enabledCount >= 10 && enabledCount <= 40;
+    const sandboxBtn = () =>
+      button(
+        box,
+        '进入多人沙盒（2–5 人）',
+        () => openSandbox({ timers: state.timers, extended: state.extended }),
+        formal ? 'secondary' : '',
+      );
+    if (!state.admission) {
+      write(box, '开放入场', () => run('open'), '');
+      if (!formal) {
+        line(box, `当前启用 ${enabledCount} 张卡 · 正式场须 10–40 人；5 人以内可直接进入「多人沙盒模式」。`);
+        sandboxBtn();
+      } else {
+        button(
+          row,
+          '多人沙盒（2–5 人）',
+          () => openSandbox({ timers: state.timers, extended: state.extended }),
+          'secondary',
+        );
+      }
+    } else {
       line(
         box,
         formal
-          ? `正式场 · 冻结 ${n} 人 · 每盟最多 ${n === 40 ? 5 : n >= 30 ? 4 : 3} 人`
-          : `已入场 ${n} 人 · 正式场须有 10–40 人`,
+          ? `正式场 · 启用 ${enabledCount} 张卡（已入场 ${entered.length} 人，开场后未入场玩家仍可随时扫码直接开始）· 每盟最多 ${enabledCount === 40 ? 5 : enabledCount >= 30 ? 4 : 3} 人`
+          : `当前启用 ${enabledCount} 张卡（已入场 ${entered.length} 人）· 正式场须 10–40 人；5 人以内可直接用「多人沙盒模式」`,
       );
-      const { ready, drifted } = renderV3Preview(box, n, formal);
+      if (!formal) sandboxBtn();
+      else {
+        button(
+          row,
+          '多人沙盒（2–5 人）',
+          () => openSandbox({ timers: state.timers, extended: state.extended }),
+          'secondary',
+        );
+      }
+      const { ready, drifted } = renderV3Preview(box, enabledCount, formal);
       const startBtn = write(
         box,
         formal ? '冻结并开始正式场' : '开始试玩',
@@ -1130,13 +1158,13 @@ function overview() {
           if (
             confirm(
               formal
-                ? `冻结当前 ${n} 人名单与 V3.1 世界草稿并开始正式场？`
+                ? `冻结当前启用 ${enabledCount} 张卡（目前已有 ${entered.length} 人入场，晚到玩家开场后可直接扫码进入）与 V3.1 世界草稿并开始正式场？`
                 : '开始试玩？',
             )
           )
             run('start', { mode: formal ? 'formal' : 'practice' });
         },
-        '',
+        formal ? '' : 'secondary',
       );
       if (formal && (!ready || drifted)) {
         startBtn.dataset.locked = '1';

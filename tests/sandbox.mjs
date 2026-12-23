@@ -71,4 +71,64 @@ for (const count of [2,3,4,5]) {
   assert.equal(run('status', { key }).closed, true);
 }
 assert.deepEqual(inventory, original);
-console.log('Sandbox tests passed for 2–5 players, private clues, verification, retry and cleanup');
+
+// Test fallback 24-clue inventory when DB intel is empty/null, late 5th player after Round 1, and reset-stars for all 4 alliance games.
+{
+  let room, now = 0;
+  const run = (op, options = {}, host = null, inv = null) => {
+    const write = sandboxAction(room, { op, ...options }, now, host, inv);
+    room = write.room;
+    return write.data;
+  };
+  const host = 'host-empty-intel';
+  const created = run('create', { timers: { spotWatch: 12, spotAnswer: 8 } }, host, []);
+  assert.equal(created.stock, 24, 'expected 24-clue fallback inventory');
+  assert.equal(created.stars, 3);
+  const guests = Array.from({ length: 5 }, () => crypto.randomUUID());
+  for (let i = 0; i < 4; i++) run('join', { key: guests[i] });
+  // Play and finish Round 1 (split) with 4 players
+  run('start', { kind: 'split' }, host);
+  assert.throws(() => run('join', { key: guests[4] }), 'cannot join mid-round');
+  now += 3000;
+  const sol1 = room.round.solution;
+  const id1 = room.round.id;
+  for (let i = 0; i < 4; i++) run('submit', { key: guests[i], id: id1, value: sol1 });
+  assert.equal(run('status', { key: guests[0] }).stars, 2);
+  // 5th player joins AFTER Round 1 has ended!
+  const fifth = run('join', { key: guests[4] });
+  assert.equal(fifth.count, 5);
+  assert.equal(fifth.member, 5);
+  // Win 2 more rounds to reach 0 stars
+  for (const kind of ['order', 'relay']) {
+    run('start', { kind }, host);
+    const id = room.round.id;
+    now += 3000;
+    if (kind === 'order') {
+      const target = [...room.round.boards[0]];
+      for (const k of guests) run('submit', { key: k, id, value: target });
+    } else {
+      const ordered = [...room.round.solution];
+      for (const num of ordered) {
+        const idx = room.round.boards.indexOf(num);
+        run('submit', { key: guests[idx], id, value: true });
+      }
+    }
+  }
+  assert.equal(run('status', { key: guests[4] }).stars, 0);
+  // Reset stars and play the 4th alliance game (common) with all 5 players
+  const reset = run('reset-stars', {}, host);
+  assert.equal(reset.stars, 3);
+  assert.ok(reset.stock >= 12);
+  run('start', { kind: 'common' }, host);
+  const id4 = room.round.id, shared = room.round.solution;
+  now += 3000;
+  for (const k of guests) run('submit', { key: k, id: id4, value: shared });
+  assert.equal(run('status', { key: guests[4] }).round.state, 'won');
+  assert.equal(run('status', { key: guests[4] }).stars, 2);
+  // Verify solo try honors host timers (spotWatch=12, spotAnswer=8)
+  const solo = run('try', { key: guests[4], kind: 'spot' });
+  assert.equal(room.players[4].round.watch, 12);
+  assert.equal(room.players[4].round.deadline - room.players[4].round.flip, 8000);
+  assert.equal(solo.round.state, 'countdown');
+}
+console.log('Sandbox tests passed for 2–5 players, fallback clues, late 5th join, reset-stars, timers, private clues, verification, retry and cleanup');

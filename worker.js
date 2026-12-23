@@ -220,7 +220,7 @@ export default {
         if (status?.error) return reply({}, status.status || 403);
         if (role === 'station' && (status.paused || status.idle !== true || status.n || status.round) && body.op !== 'clear')
           return reply({ error: '此验证台暂不可测试，请返回正式画面' });
-        if (role === 'admin' && ['room-create', 'room-status', 'room-start', 'room-delete'].includes(body.op)) {
+        if (role === 'admin' && ['room-create', 'room-status', 'room-start', 'room-reset-stars', 'room-delete'].includes(body.op)) {
           const create = body.op === 'room-create';
           const room = create ? randomKey() : body.room;
           if (!/^[a-f0-9]{64}$/.test(room)) return reply({}, 400);

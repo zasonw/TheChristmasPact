@@ -142,12 +142,15 @@ async function sync(op = 'status', data) {
     }
     const s = await rpc('status');
     if (s.error) {
-      notice.textContent = key?.startsWith('card-')
-        ? '场次或设备已更换，请重新扫码或输入六位码。'
-        : s.error;
+      const isAuthErr = s.error.includes('凭证已失效') || s.error.includes('设备已更换');
+      notice.textContent =
+        key?.startsWith('card-') && isAuthErr
+          ? '场次或设备已更换，请重新扫码或输入六位码。'
+          : s.error;
       game.replaceChildren();
       $('login').hidden = false;
-      if (localStorage.getItem('pact') === key) localStorage.removeItem('pact');
+      if (isAuthErr && localStorage.getItem('pact') === key)
+        localStorage.removeItem('pact');
       state = previous = key = selected = queued = null;
       updateLoginHints();
       return;
@@ -748,7 +751,10 @@ function challenge(r, n) {
   button(box, r.demo ? '退出示范' : '退出本轮', () => quit(r), true);
 }
 function isStartingId(s, id) {
-  return s?.startingClue == null && id === (s?.initial ?? s?.n);
+  return (
+    s?.startingClue == null &&
+    (s?.initial != null ? id === s.initial : !s?.managed && id === s?.n)
+  );
 }
 function openRulesDialog(s) {
   if (document.querySelector('.rules-dialog[open]')) return;
@@ -971,10 +977,15 @@ function balance(s) {
     : '累计验证扣分 · ' + (s.debits?.length || 0) + ' 分';
 }
 function startingClue(root, s) {
+  const intelList = Array.isArray(s.intel) ? s.intel : [];
   const text =
     s.startingClue != null
       ? s.startingClue
-      : s.intel.find(([id]) => id === (s.initial ?? s.n))?.[1];
+      : s.initial != null
+        ? intelList.find(([id]) => id === s.initial)?.[1]
+        : !s.managed
+          ? intelList.find(([id]) => id === s.n)?.[1]
+          : null;
   const details = add(root, 'details');
   details.className = 'starting-clue';
   add(details, 'summary', '我的专属情报 · 100% 真实');
@@ -986,7 +997,7 @@ function intelPage(s) {
   const label = (id) =>
     s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id;
   const remaining = Math.max(0, s.rules.checks - (s.debits?.length || 0));
-  const list = new Map(s.intel);
+  const list = new Map(Array.isArray(s.intel) ? s.intel : []);
   if (s.managed && s.active) {
     renderStationLockBanner(box, s);
     add(
@@ -1136,7 +1147,10 @@ function render(s) {
     answer = [];
     turn = r?.id;
   }
+  const ended =
+    !s.active && Boolean(s.stop) && Date.parse(s.now) >= Date.parse(s.stop);
   const show =
+    !ended &&
     r &&
     (activeRound(r) || sessionStorage.getItem(storeKey('closed')) !== r.id);
   game.replaceChildren();
@@ -1251,6 +1265,12 @@ function render(s) {
           }
         }
       }
+    } else {
+      add(
+        section('规则讲解中'),
+        'p',
+        '请先核对身份与专属情报；讲解结束后将自动开放结盟与挑战，无需刷新。',
+      );
     }
   }
   if (s.station && ['spot', 'cards'].includes(kind)) kind = null;
@@ -1289,11 +1309,12 @@ function render(s) {
         true,
       );
     }
-    const secretCount = s.intel.filter(([id]) => !isStartingId(s, id)).length;
+    const intelList = Array.isArray(s.intel) ? s.intel : [];
+    const secretCount = intelList.filter(([id]) => !isStartingId(s, id)).length;
     add(home, 'p', `我的秘密情报 ${secretCount} 条 · ${balance(s)}`);
     const used = s.debits?.length || 0;
     add(home, 'p', `个人验证已用 ${used} 次 · 剩余 ${Math.max(0, s.rules.checks - used)} 次`);
-    if (s.intel.some(([id]) => !isStartingId(s, id) && unread(id)))
+    if (intelList.some(([id]) => !isStartingId(s, id) && unread(id)))
       button(home, '查看新获得的情报', () => navigate('intel'));
     installGuide(home);
     button(

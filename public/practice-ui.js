@@ -301,6 +301,7 @@ export function renderPracticeBoard(content, round, submit, flip) {
           const at = sequence.indexOf(value);
           if (at >= 0) sequence.splice(at, 1);
           else sequence.push(value);
+          b.setAttribute('aria-pressed', String(at < 0));
           send.disabled = sequence.length !== 4;
           send.textContent = '确认提交　' + sequence.join(' ');
         } else {

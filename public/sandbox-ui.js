@@ -21,12 +21,14 @@ const phases = { countdown: '准备开始', memory: '记忆', answer: '作答',
 
 function session({ host, root, feedback, config, invited }) {
   const storage = host ? hostStorage : guestStorage;
-  let record = JSON.parse(sessionStorage.getItem(storage) || 'null');
+  const store = host ? sessionStorage : localStorage;
+  let record = JSON.parse(store.getItem(storage) || 'null');
   if (invited && record?.room !== invited) {
     record = { room: invited, key: crypto.randomUUID() };
-    sessionStorage.setItem(storage, JSON.stringify(record));
+    store.setItem(storage, JSON.stringify(record));
   }
-  let joined = host, busy = false, signature, timer, clock, round, synced, interval;
+  let joined = host, busy = false, polling = false, queued = null;
+  let signature, timer, clock, round, synced, interval;
   const stop = () => { clearTimeout(timer); clearInterval(interval); };
   const updateClock = () => {
     if (clock && round?.until && ['countdown', 'answer', 'memory'].includes(round.state))
@@ -37,7 +39,7 @@ function session({ host, root, feedback, config, invited }) {
     root.replaceChildren();
     clock = null;
     if (!record) {
-      if (host) button(root, '创建测试房间', () => sync('create'));
+      if (host) button(root, '创建测试房间', () => sync('create', { timers: config?.timers }));
       else add(root, 'p', '请向主持人索取测试房间链接。');
       return;
     }
@@ -72,14 +74,17 @@ function session({ host, root, feedback, config, invited }) {
       image.renderTo2dContext(ctx, 3);
       if (data.round) add(root, 'p', `${games[data.round.kind][0]} · ${phases[data.round.state]} · 已提交 ${data.round.progress} 人`);
       if (data.testing) add(root, 'p', `有 ${data.testing} 位玩家正在测试个人验证。`);
+      const isPlaying = ['countdown', 'answer', 'memory'].includes(data.round?.state);
       const row = add(root, 'div');
       row.className = 'practice-games';
       for (const [kind, timerKey] of [['split','split'],['order','order'],['relay','relay'],['common','common']]) {
         const start = button(row, games[kind][0], () => sync('start', {
-          kind, answer: config.timers?.[timerKey] ?? games[kind][3], extended: config.extended,
+          kind, answer: config?.timers?.[timerKey] ?? games[kind][3], extended: config?.extended,
         }));
-        start.disabled = data.count < 2 || data.stars === 0 || data.testing > 0 ||
-          ['countdown', 'answer', 'memory'].includes(data.round?.state);
+        start.disabled = data.count < 2 || data.stars === 0 || data.testing > 0 || isPlaying;
+      }
+      if (data.stars === 0 && !isPlaying && !data.testing) {
+        button(root, '重置 3 颗星（继续试玩全部 4 款游戏）', () => sync('reset-stars'));
       }
       const remove = add(root, 'details');
       add(remove, 'summary', '删除测试房间');
@@ -114,7 +119,12 @@ function session({ host, root, feedback, config, invited }) {
     }
   }
   async function sync(op = 'status', fields = {}) {
-    if (busy || !root.isConnected) return;
+    if (!root.isConnected) return;
+    if (busy) {
+      if (polling && op !== 'status') queued ??= [op, fields];
+      return;
+    }
+    polling = op === 'status';
     busy = true;
     clearTimeout(timer);
     try {
@@ -127,20 +137,20 @@ function session({ host, root, feedback, config, invited }) {
           feedback.textContent = '';
         if (data.closed) {
           record = null;
-          sessionStorage.removeItem(storage);
+          store.removeItem(storage);
           feedback.textContent = '测试房间已删除或过期。';
         }
         if (data.room) {
           record = { room: data.room };
-          sessionStorage.setItem(storage, JSON.stringify(record));
+          store.setItem(storage, JSON.stringify(record));
         }
         if (op === 'join' && record) {
           joined = record.joined = true;
-          sessionStorage.setItem(storage, JSON.stringify(record));
+          store.setItem(storage, JSON.stringify(record));
         }
         round = data.round;
         synced = performance.now();
-        const key = JSON.stringify([data.count, data.stars, data.stock, data.points, data.testing,
+        const key = JSON.stringify([data.count, data.stars, data.stock, data.points, host && data.testing,
           data.clues, round?.kind, round?.id, round?.state, round?.submitted, host && round?.progress]);
         if (op !== 'status' || key !== signature) {
           signature = key;
@@ -152,7 +162,14 @@ function session({ host, root, feedback, config, invited }) {
       feedback.textContent = '连接中断，正在重试。';
     } finally {
       busy = false;
-      if (record && joined && root.isConnected) timer = setTimeout(sync, host ? 2000 : 850);
+      polling = false;
+      const next = queued;
+      queued = null;
+      if (next && root.isConnected) {
+        sync(next[0], next[1]);
+      } else if (record && joined && root.isConnected) {
+        timer = setTimeout(sync, host ? 2000 : 850);
+      }
     }
   }
   interval = setInterval(updateClock, 250);

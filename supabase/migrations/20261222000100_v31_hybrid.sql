@@ -45,7 +45,6 @@ as $$
           where s.id = g
             and i.n <= coalesce(s.roster_limit, s.player_count)
             and coalesce(c.enabled, true)
-            and (i.admitted or i.credential is not null)
         ), ''),
         'UTF8'
       )
@@ -351,7 +350,7 @@ with enrolled as (
   join sessions s on s.id = i.sid
   where i.sid = g
     and case
-      when s.pact29_roster is not null then i.n = any(s.pact29_roster)
+      when s.pact29_roster is not null then i.n = any(s.pact29_roster) and (i.admitted or i.credential is not null)
       else (i.admitted or i.credential is not null or not exists(select from cards))
     end
 ), teams as (
@@ -492,8 +491,7 @@ begin
   left join cards c using(n)
   where i.sid = g
     and i.n <= coalesce(s.roster_limit, s.player_count)
-    and coalesce(c.enabled, true)
-    and (i.admitted or i.credential is not null);
+    and coalesce(c.enabled, true);
 
   if roster is null or cardinality(roster) not between 10 and 40 then
     raise exception 'Roster size must be between 10 and 40';
@@ -1065,12 +1063,12 @@ begin
         select jsonb_build_object('id', id, 'kind', kind, 'leader', leader)
         from rounds where sid = s.id and team = p.team and demo and state = 'waiting' and not p.n = any(members)
       ),
-      'intel', (
+      'intel', coalesce((
         select jsonb_agg(jsonb_build_array(num, clue) order by num)
         from intel
         where sid = s.id and p.n = any(owners)
           and (s.content_version is distinct from '3.0' or tier = 'secret')
-      ),
+      ), '[]'::jsonb),
       'debits', (
         select jsonb_agg(jsonb_build_array(i.num, case when h.state = 'won' then i.clue end, h.kind, h.state, case when h.state = 'won' then i.truth end) order by h.began)
         from debits d join rounds h on h.id = d.attempt join intel i on i.sid = h.sid and i.num = h.item
@@ -1525,7 +1523,7 @@ declare
   t timestamptz; elapsed interval; cfg jsonb := p -> 'timers'; result jsonb; x jsonb; event host_events;
   slot int := (p ->> 'n')::int; rid uuid := (p ->> 'round')::uuid; desk stations; r rounds; who int; k uuid; team_id uuid;
   why text := left(btrim(p ->> 'reason'), 150); diff text; before_score numeric; delta int := (p ->> 'delta')::int; lane_id text := p ->> 'lane';
-  card_count int; new_count int; attendance int;
+  card_count int; new_count int; attendance int; enabled_count int;
   current_hash text; snap session_snapshots; snap_payload jsonb;
   t2_total int; t2_true int; t2_false int; t2_unique_fk int; t2_unique_num int;
   briefing_val int; station_unlock_val int; checks_val int; variant_val text; mode_val text; starts_val int; wins_val int;
@@ -1535,18 +1533,22 @@ begin
   select * into strict g from sessions order by created_at desc, id desc limit 1 for update;
   t := moment(g);
   select sl.locked, sl.unlock_at into lock_locked, lock_unlock_at from pact_admin.station_lock_state(g, t) sl;
-  select count(*) into attendance
+  select
+    count(*) filter (where i.admitted or i.credential is not null)::int,
+    count(*)::int
+    into attendance, enabled_count
   from identities i
   left join cards c using(n)
   where i.sid = g.id and i.n <= coalesce(g.roster_limit, g.player_count)
-    and coalesce(c.enabled, true) and (i.admitted or i.credential is not null);
+    and coalesce(c.enabled, true);
   current_hash := pact_admin.compute_roster_hash(g.id);
 
   if op = 'v3RosterContext' then
     return jsonb_build_object(
       'sid', g.id,
       'started', g.started_at is not null,
-      'roster_n', attendance,
+      'roster_n', enabled_count,
+      'entered_n', attendance,
       'roster_hash', current_hash,
       'roster', coalesce((
         select jsonb_agg(jsonb_build_object(
@@ -1560,7 +1562,6 @@ begin
         where i.sid = g.id
           and i.n <= coalesce(g.roster_limit, g.player_count)
           and coalesce(c.enabled, true)
-          and (i.admitted or i.credential is not null)
       ), '[]'::jsonb),
       'checks', coalesce((g.trial_rules ->> 'checks')::int, 3),
       'variant', coalesce(g.trial_rules ->> 'variant', 'C15')
@@ -1595,6 +1596,7 @@ begin
       'timers', '{"common":15}'::jsonb || g.timers,
       'version', g.revision,
       'attendance', attendance,
+      'enabledCount', enabled_count,
       'formalRoster', cardinality(g.pact29_roster),
       'mode', g.edition,
       'extended', g.extended,
@@ -1998,18 +2000,21 @@ begin
       if op = 'setRoster' and slot > 40 then raise exception 'Too many'; end if;
       if op = 'init' and jsonb_array_length(p -> 'cards') > 24 then raise exception 'Use expansion'; end if;
       if op = 'start' and p ->> 'mode' = 'formal' and (
-        ((g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) and attendance not between 10 and 40)
+        ((g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) and enabled_count not between 10 and 40)
         or (not (g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) and attendance not between 20 and 40)
       ) then
         return access_error('FORMAL_ATTENDANCE', 409);
       end if;
       if op = 'configure' and pact_admin.is_modern_version(g.content_version) then raise exception 'Use rules'; end if;
-      if op = 'start' and g.started_at is null and (g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) then
+      if op = 'start' and g.started_at is null and coalesce(p ->> 'mode', 'formal') <> 'practice'
+        and (g.content_version = '3.0' or exists(select from session_snapshots where sid = g.id)) then
         if not g.admission then raise exception 'Admission not open'; end if;
         perform freeze_v3_session(g.id);
         result := jsonb_build_object('ok', true, 'id', g.id, 'frozen', true);
       else
-        if op = 'start' and g.started_at is null and g.content_version is distinct from '3.0' and exists(select from event_content where version = '2.7') then
+        if op = 'start' and g.started_at is null and (coalesce(p ->> 'mode', 'formal') = 'practice' or g.content_version is distinct from '3.0')
+          and exists(select from event_content where version = '2.7') then
+          delete from session_snapshots where sid = g.id and status = 'draft';
           perform apply_edition(g.id, g.edition);
         end if;
         result := legacy_control(p);
@@ -2032,7 +2037,108 @@ begin
   return result;
 end $$;
 
--- 11. Lock down all new/updated internal functions.
+-- 11. Late-join-capable redeem & live overview wrapper.
+create or replace function pact_admin.redeem(p jsonb, address text, old_device text)
+returns jsonb
+language plpgsql
+set search_path = pg_catalog, pact_admin, pg_temp
+as $function$
+declare
+  g sessions; i identities; k text := p ->> 'key'; fresh uuid; proof text;
+  denied jsonb := '{"error":"暂时无法入场，请核对卡片或联系主持人"}';
+begin
+  if not consume_access_limit('card-network', coalesce(address, 'unknown'), 90)
+    or not consume_access_limit('card-client', coalesce(address, 'unknown') || coalesce(p ->> 'client', ''), 10)
+  then return '{"error":"请求过多，请稍后再试"}'; end if;
+  select * into g from sessions order by created_at desc, id desc limit 1 for update;
+  if g.paused_at is not null or not g.admission or g.retired_at is not null
+    or coalesce(g.ended_early_at, g.started_at + g.duration_minutes * interval '1 minute') <= clock_timestamp()
+    or coalesce(k, '') !~ '^([0-9]{6}|[a-f0-9]{64})$' then return denied; end if;
+  select x.* into i
+  from identities x
+  join cards c using(n)
+  where x.sid = g.id and c.enabled and x.n <= coalesce(g.roster_limit, g.player_count)
+    and (case when length(k) = 6 then c.pin else c.qr end) = card_hash(k);
+  if not found then return denied; end if;
+  if old_device = i.credential::text then return jsonb_build_object('token', i.credential); end if;
+  proof := encode(card_hash(g.id::text || ':' || coalesce(i.credential::text, '') || ':' || k), 'hex');
+  if p ? 'proof' and p ->> 'proof' is distinct from proof then return denied; end if;
+  if i.credential is not null and not (p ? 'proof') then
+    return jsonb_build_object('confirm', i.n, 'proof', proof);
+  end if;
+  fresh := gen_random_uuid();
+  update identities set credential = fresh, admitted = true, code = null, seen = clock_timestamp()
+  where sid = g.id and n = i.n;
+  update stations set player_key = fresh where sid = g.id and player_key = i.credential;
+
+  if g.started_at is not null and g.content_version = '3.0' and g.pact29_roster is not null and not (i.n = any(g.pact29_roster)) then
+    update sessions
+    set pact29_roster = (
+      select array_agg(v order by v)
+      from (select distinct unnest(array_append(pact29_roster, i.n)) v) q
+    )
+    where id = g.id;
+  end if;
+
+  if g.started_at is not null and g.content_version = '3.0' then
+    update identities
+    set resource = pact_admin.v3_resource_name(resource),
+        wish_target = pact_admin.v3_resource_name(wish_target),
+        wish = case
+          when wish_target in ('星星', '雪花') then '最终有效联盟中有持有「雪花」的队友'
+          else wish
+        end
+    where sid = g.id and n = i.n and (resource = '星星' or wish_target = '星星');
+
+    if not exists (select 1 from starting_clues where sid = g.id and player_no = i.n) then
+      insert into starting_clues(sid, player_no, clue_code, category, clue, predicate)
+      values (
+        g.id,
+        i.n,
+        'LATE-' || lpad(i.n::text, 2, '0'),
+        'table_info',
+        '本场共有 4 个双身份组合和 2 个三身份组合拥有正式奖池。',
+        '{"kind":"late_join_rule"}'::jsonb
+      )
+      on conflict (sid, player_no) do nothing;
+    end if;
+  end if;
+
+  return jsonb_build_object('token', fresh);
+end $function$;
+
+create or replace function public.pact_play(key_id uuid, op text default 'status', data jsonb default '{}')
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, pact_admin
+as $$
+declare
+  result jsonb := pact_admin.pact_play_v27(key_id, op, data);
+  overview jsonb;
+begin
+  if op <> 'status' or result ? 'error' then return result; end if;
+  select jsonb_build_object(
+    'players', coalesce(sum(size), 0),
+    'allied', coalesce(sum(size) filter (where size >= 2), 0),
+    'alliances', count(*) filter (where size >= 2),
+    'free', coalesce(sum(size) filter (where size = 1), 0)
+  ) into overview
+  from (
+    select count(*) size
+    from pact_admin.identities i
+    join pact_admin.sessions s on s.id = i.sid
+    where i.sid = (select sid from pact_admin.identities where credential = key_id)
+      and case
+        when s.pact29_roster is not null then i.n = any(s.pact29_roster) and (i.admitted or i.credential is not null)
+        else i.n <= coalesce(s.roster_limit, s.player_count) and (i.admitted or i.credential is not null)
+      end
+    group by i.team
+  ) teams;
+  return result || jsonb_build_object('overview', overview);
+end $$;
+
+-- 12. Lock down all new/updated internal functions.
 revoke all on function
   pact_admin.v3_resource_name(text),
   pact_admin.is_modern_version(text),
@@ -2052,5 +2158,6 @@ revoke all on function
   pact_admin.directory_play(uuid, text, jsonb),
   pact_admin.pact_play_v27(uuid, text, jsonb),
   pact_admin.station_worker_action(text, jsonb, pact_admin.sessions),
+  pact_admin.redeem(jsonb, text, text),
   pact_admin.control(jsonb)
 from public, anon, authenticated;
