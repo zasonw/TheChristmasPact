@@ -303,13 +303,15 @@ function actionStack(root) {
   stack.className = 'action-stack';
   return stack;
 }
+const normResource = (resource) => (resource === '星星' ? '雪花' : resource);
 const resourceIcons = {
   礼物: '🎁',
   雪花: '❄️',
+  星星: '❄️',
   糖果: '🍬',
   贺卡: '💌',
 };
-const resourceIcon = (resource) => resourceIcons[resource] || '🎄';
+const resourceIcon = (resource) => resourceIcons[normResource(resource)] || '🎄';
 function button(root, text, fn, secondary = false) {
   const b = add(root, 'button', text);
   b.onclick = fn;
@@ -943,7 +945,7 @@ function openPresentClueDialog(clueIdText, clueText) {
 }
 function renderAllianceCombo(root, s) {
   if (!s.members || s.members.length < 2 || !s.teamInfo?.length) return;
-  const uniqueRes = [...new Set(s.teamInfo.map((row) => row[1]).filter(Boolean))];
+  const uniqueRes = [...new Set(s.teamInfo.map((row) => normResource(row[1])).filter(Boolean))];
   if (!uniqueRes.length) return;
   const countLabel = { 1: '单资源', 2: '双资源', 3: '三资源', 4: '四资源' }[uniqueRes.length] || `${uniqueRes.length}资源`;
   const box = add(root, 'div');
@@ -962,7 +964,8 @@ function teamPage(s) {
   if (s.teamInfo?.length) {
     const grid = add(box, 'div');
     grid.className = 'member-grid';
-    for (const [n, resource, busy] of s.teamInfo) {
+    for (const [n, rawResource, busy] of s.teamInfo) {
+      const resource = normResource(rawResource);
       const card = add(grid, 'div');
       card.className = 'member-card';
       const emblem = add(card, 'span', resourceIcon(resource));
@@ -1512,12 +1515,13 @@ function render(s) {
 
     const hero = add(home, 'div');
     hero.className = 'player-hero';
-    const emblem = add(hero, 'div', resourceIcon(s.resource));
+    const playerResource = normResource(s.resource);
+    const emblem = add(hero, 'div', resourceIcon(playerResource));
     emblem.className = 'resource-emblem';
     emblem.setAttribute('aria-hidden', 'true');
     const heroText = add(hero, 'div');
     heroText.className = 'player-hero-text';
-    add(heroText, 'h2', s.resource || '待分配').className = 'player-resource';
+    add(heroText, 'h2', playerResource || '待分配').className = 'player-resource';
     add(
       heroText,
       'p',
