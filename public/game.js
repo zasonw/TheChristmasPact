@@ -1065,6 +1065,8 @@ function teamPage(s) {
       }
       if (q.status === 'voting') {
         add(card, 'div', `${q.count}/${q.size} 同意`).className = 'request-meta';
+      } else if (q.status === 'pending' && q.to === s.n && s.members.length > 1) {
+        add(card, 'div', '你当前已在联盟中，接受后将自动退出原联盟并加入新联盟（保留旧情报与已用次数）。').className = 'request-meta';
       }
       if (isOpen) {
         const btns = [];
@@ -1076,13 +1078,33 @@ function teamPage(s) {
             btns.push(['拒绝', 'reject', true]);
           }
         } else if (q.to === s.n) {
-          btns.push(['接受', 'accept', false]);
+          btns.push([s.members.length > 1 ? '退出原盟并接受' : '接受', 'accept', false]);
           btns.push(['婉拒', 'decline', true]);
         }
         if (btns.length) {
           const row = actionRow(card);
           for (const [label, op, isSecondary] of btns) {
-            button(row, label, () => sync(op, { id: q.id }), isSecondary);
+            if (op === 'accept' && s.members.length > 1) {
+              button(
+                row,
+                label,
+                async () => {
+                  if (
+                    await confirmAction(
+                      '退出原盟并加入',
+                      `确认退出当前联盟并接受 ${code(q.sender)} 的邀请？旧情报和已用次数将保留。`,
+                      '确认切换联盟',
+                    )
+                  ) {
+                    await sync('leave');
+                    await sync('accept', { id: q.id });
+                  }
+                },
+                isSecondary,
+              );
+            } else {
+              button(row, label, () => sync(op, { id: q.id }), isSecondary);
+            }
           }
         }
       }
