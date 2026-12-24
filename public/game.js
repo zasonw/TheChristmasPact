@@ -863,7 +863,7 @@ function openRulesDialog(s) {
     ],
     [
       '奖池平分与终局锁定',
-      '全场成绩统一用「分」计算。倒数归零自动锁定，匹配同一奖池的所有玩家共同平分该奖池（如 3 组共 9 人选同一组合，则 9 人共同平分），再加个人验证净分与终局隐藏加成。',
+      '全场成绩统一用「分」计算。倒数归零自动锁定，匹配同一奖池的所有玩家共同平分该奖池（如 3 组共 9 人选同一组合，则 9 人共同平分），再加个人验证净分。',
     ],
   ];
   const list = add(dialog, 'dl');
@@ -1479,20 +1479,6 @@ function render(s) {
         );
         if (Number(s.final.pool_players) > 0) {
           add(end, 'p', `本池共 ${s.final.pool_players} 人共同平分`).className = 'meta-line';
-        }
-        if (s.final.wish != null || s.final.wish_points != null) {
-          const wishCard = add(end, 'div');
-          wishCard.className = 'wish-reveal';
-          if (s.final.wish)
-            add(wishCard, 'strong', '秘密愿望揭晓 · ' + s.final.wish);
-          if (s.final.wish_points != null) {
-            const pts = Number(s.final.wish_points);
-            add(
-              wishCard,
-              'p',
-              '愿望加分 · ' + (pts > 0 ? '+' + pts : pts) + ' 分',
-            );
-          }
         }
       }
     } else {

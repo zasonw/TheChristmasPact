@@ -691,3 +691,19 @@ td .inline {
     grid-template-columns: 1fr;
   }
 }
+
+.pool-members summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pool-members[open] summary {
+  margin-bottom: 4px;
+}
+.pool-team-line {
+  font-size: 13px;
+  color: #dbe8e2;
+  padding: 2px 0;
+  white-space: nowrap;
+}

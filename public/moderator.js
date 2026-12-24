@@ -1154,13 +1154,26 @@ function renderPrizePoolPanel(root) {
       members.push(p);
     }
     const matchedByKey = new Map();
-    for (const members of teams.values()) {
+    const teamsByKey = new Map();
+    for (const [teamId, members] of teams.entries()) {
       const uniq = [
         ...new Set(members.map((m) => normResZh(m.resource)).filter(Boolean)),
       ].sort();
       if (uniq.length < 2) continue;
       const k = uniq.join('|');
       matchedByKey.set(k, (matchedByKey.get(k) || 0) + members.length);
+      let list = teamsByKey.get(k);
+      if (!list) {
+        list = [];
+        teamsByKey.set(k, list);
+      }
+      list.push({
+        teamId,
+        members: members
+          .slice()
+          .sort((a, b) => a.n - b.n)
+          .map((m) => code(m.n)),
+      });
     }
 
     const normalizedPools = pools.map((p) => {
@@ -1194,9 +1207,10 @@ function renderPrizePoolPanel(root) {
     );
 
     table(
-      ['类型', '身份组合', '状态', '奖池分值', '当前匹配人数', '预计人均'],
+      ['类型', '身份组合', '状态', '奖池分值', '当前匹配人数与成员', '预计人均'],
       normalizedPools.map((r) => {
         const matched = matchedByKey.get(r.matchKey) || 0;
+        const poolTeams = teamsByKey.get(r.matchKey) || [];
         const badgeText = r.alive
           ? '正式奖池'
           : r.consolation
@@ -1208,7 +1222,17 @@ function renderPrizePoolPanel(root) {
           (td) =>
             el(td, 'span', badgeText, 'pool-badge ' + (r.alive ? 'alive' : 'dead')),
           `${r.points} 分`,
-          `${matched} 人`,
+          (td) => {
+            if (!poolTeams.length) {
+              td.textContent = '0 人';
+              return;
+            }
+            const d = el(td, 'details', null, 'pool-members');
+            el(d, 'summary', `${matched} 人（${poolTeams.length} 组 · 展开）`);
+            for (const t of poolTeams) {
+              el(d, 'div', `${code(t.teamId)}：${t.members.join('、')}`, 'pool-team-line');
+            }
+          },
           matched > 0 ? `${(r.points / matched).toFixed(2)} 分` : '—',
         ];
       }),
