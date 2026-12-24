@@ -563,4 +563,131 @@ td .inline {
   width: 96px;
 }
 
-
+/* Admin Prize Pool Panel */
+.pool-panel {
+  border-color: #486f63;
+  gap: 16px;
+}
+.pool-panel h2 {
+  color: var(--gold);
+}
+.pool-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pool-subblock h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #d9e8e1;
+  letter-spacing: 0.02em;
+}
+.pool-n-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.pool-n-picker .inline {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.pool-n-picker label {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pool-n-picker input[type='number'] {
+  width: 88px;
+  min-height: 40px;
+  padding: 6px 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pool-reset-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.pool-tier-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.pool-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #3c5f55;
+  background: #0d2520;
+  min-width: 0;
+}
+.pool-tier-label {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.pool-tier-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff2d6;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pool-tier-card:first-child .pool-tier-value {
+  color: var(--gold);
+}
+.pool-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #3c5f55;
+  background: #0b201c;
+  color: #cfe3d9;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.pool-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pool-badge.alive {
+  background: #1a4d3a;
+  color: #8cf2c0;
+  border: 1px solid #3c9b72;
+}
+.pool-badge.dead {
+  background: #3d311f;
+  color: #f1d19b;
+  border: 1px solid #7d6238;
+}
+.pool-panel .scroll {
+  max-height: none;
+  overflow-x: auto;
+}
+.pool-panel table {
+  font-variant-numeric: tabular-nums;
+}
+.pool-panel th,
+.pool-panel td {
+  white-space: nowrap;
+}
+@media (max-width: 1120px) {
+  .pool-tier-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .pool-tier-strip {
+    grid-template-columns: 1fr;
+  }
+}

@@ -43,7 +43,37 @@ let state,
   details = null,
   v3State = null,
   v3Generating = false,
-  v3Progress = '';
+  v3Progress = '',
+  poolPreviewN = null,
+  poolPreviewManual = false;
+const normResZh = (r) => (r === '星星' ? '雪花' : r);
+const RES_ZH_MAP = { G: '礼物', S: '雪花', C: '糖果', K: '贺卡' };
+const RES_ICON = { 礼物: '🎁', 雪花: '❄️', 糖果: '🍬', 贺卡: '💌' };
+const resIcon = (r) => RES_ICON[normResZh(r)] || '🎄';
+function computeV3PoolsForN(n, variant = 'C15') {
+  const N = Math.min(40, Math.max(10, Math.round(Number(n) || 20)));
+  const v = variant === 'A' ? 'A' : 'C15';
+  const mp = 1.12 + 0.030 * N;
+  const mt = 0.64 + 0.00160 * N * N;
+  const pairValues = [16, 12, 13, 11].map((b) => Math.round(b * mp));
+  const tripleValues = [50, 48, 57, 55].map((b) => Math.round(b * mt));
+  const avgPair = pairValues.reduce((a, b) => a + b, 0) / 4;
+  const avgTriple = tripleValues.reduce((a, b) => a + b, 0) / 4;
+  const consolationPair = v === 'A' ? 0 : Math.round(avgPair * 0.15);
+  const consolationTriple = v === 'A' ? 0 : Math.round(avgTriple * 0.15);
+  const allianceCap = N === 40 ? 5 : N >= 30 ? 4 : 3;
+  return {
+    N,
+    mp,
+    mt,
+    pairValues,
+    tripleValues,
+    consolationPair,
+    consolationTriple,
+    allianceCap,
+    variant: v,
+  };
+}
 function getV3Variant() {
   return (
     state?.variant ||
@@ -1007,6 +1037,192 @@ function renderV3Preview(box, n, formal) {
   }
   return { ready: Boolean(draft.passed && !drifted), drifted };
 }
+function renderPrizePoolPanel(root) {
+  const panel = el(root, 'section', null, 'pool-panel');
+  const head = el(panel, 'div', null, 'row');
+  el(head, 'h2', '奖池档位与当前分配（仅主持人可见）');
+
+  const people = state.people || [];
+  const enabledCount =
+    state.enabledCount ?? people.filter((p) => p.enabled).length;
+  const draft = activeV3Draft();
+  const variant = draft?.variant || getV3Variant();
+  const clampedEnabled = Math.min(
+    40,
+    Math.max(10, Math.round(Number(enabledCount) || 0)),
+  );
+  const currentN =
+    poolPreviewManual && poolPreviewN != null
+      ? Math.min(40, Math.max(10, Math.round(Number(poolPreviewN) || clampedEnabled)))
+      : clampedEnabled;
+
+  // Part A — 按人数 N 奖池档位速查
+  const partA = el(panel, 'div', null, 'pool-subblock');
+  const pickerRow = el(partA, 'div', null, 'pool-n-picker');
+  el(pickerRow, 'h3', '按人数 N 奖池档位速查');
+  const pickerControls = el(pickerRow, 'div', null, 'inline');
+  const lbl = el(pickerControls, 'label', '预览人数 N（10–40）');
+  lbl.className = 'inline';
+  const nInput = el(lbl, 'input');
+  nInput.type = 'number';
+  nInput.inputMode = 'numeric';
+  nInput.min = '10';
+  nInput.max = '40';
+  nInput.value = String(currentN);
+  nInput.setAttribute('aria-label', '奖池预览人数');
+  const resetBtn = button(
+    pickerControls,
+    '恢复本场人数',
+    () => {
+      poolPreviewManual = false;
+      poolPreviewN = clampedEnabled;
+      nInput.value = String(clampedEnabled);
+      resetBtn.hidden = true;
+      updateTierStrip(clampedEnabled);
+    },
+    'secondary pool-reset-btn',
+  );
+  resetBtn.hidden = !(poolPreviewManual && enabledCount >= 10);
+
+  const strip = el(partA, 'div', null, 'pool-tier-strip');
+  const sandboxNote = el(partA, 'p', '', 'pool-note');
+  const updateTierStrip = (targetN) => {
+    const calc = computeV3PoolsForN(targetN, variant);
+    strip.replaceChildren();
+    const cards = [
+      ['适用人数 / 每盟上限', `${calc.N} 人 · 最多 ${calc.allianceCap} 人/盟`],
+      ['活跃双身份奖池（4 档）', `${calc.pairValues.join(' / ')} 分`],
+      ['活跃三身份奖池（4 选 2）', `${calc.tripleValues.join(' / ')} 分`],
+      [
+        `未激活组合（${calc.variant}）`,
+        calc.variant === 'A'
+          ? '死池 0 分'
+          : `双池 ${calc.consolationPair} 分 · 三池 ${calc.consolationTriple} 分`,
+      ],
+    ];
+    for (const [label, val] of cards) {
+      const card = el(strip, 'div', null, 'pool-tier-card');
+      el(card, 'span', label, 'pool-tier-label');
+      el(card, 'b', val, 'pool-tier-value');
+    }
+    if (enabledCount < 10) {
+      sandboxNote.hidden = false;
+      sandboxNote.textContent = `当前启用 ${enabledCount} 人（试玩/沙盒模式），以上按 ${calc.N} 人正式场公式预览；可调整人数查看 10–40 人档位。`;
+    } else {
+      sandboxNote.hidden = true;
+      sandboxNote.textContent = '';
+    }
+  };
+  updateTierStrip(currentN);
+  nInput.oninput = () => {
+    const raw = nInput.valueAsNumber;
+    if (!Number.isFinite(raw)) return;
+    const clamped = Math.min(40, Math.max(10, Math.round(raw)));
+    poolPreviewManual = true;
+    poolPreviewN = clamped;
+    resetBtn.hidden = !(poolPreviewManual && enabledCount >= 10);
+    updateTierStrip(clamped);
+  };
+  nInput.onchange = () => {
+    const raw = nInput.valueAsNumber;
+    const clamped = Number.isFinite(raw)
+      ? Math.min(40, Math.max(10, Math.round(raw)))
+      : clampedEnabled;
+    nInput.value = String(clamped);
+    poolPreviewManual = true;
+    poolPreviewN = clamped;
+    resetBtn.hidden = !(poolPreviewManual && enabledCount >= 10);
+    updateTierStrip(clamped);
+  };
+
+  // Part B — 当前本场奖池分配（全部 10 个有效组合）
+  const partB = el(panel, 'div', null, 'pool-subblock');
+  const partBHead = el(partB, 'div', null, 'row');
+  el(partBHead, 'h3', '当前本场奖池分配（全部 10 个有效组合）');
+  const rawPools = draft?.preview?.pools || state?.v3Draft?.pools || [];
+  const pools = Array.isArray(rawPools) ? rawPools : [];
+
+  if (pools.length > 0) {
+    const teams = new Map();
+    for (const p of people) {
+      if (!p.entered || !p.team) continue;
+      let members = teams.get(p.team);
+      if (!members) {
+        members = [];
+        teams.set(p.team, members);
+      }
+      members.push(p);
+    }
+    const matchedByKey = new Map();
+    for (const members of teams.values()) {
+      const uniq = [
+        ...new Set(members.map((m) => normResZh(m.resource)).filter(Boolean)),
+      ].sort();
+      if (uniq.length < 2) continue;
+      const k = uniq.join('|');
+      matchedByKey.set(k, (matchedByKey.get(k) || 0) + members.length);
+    }
+
+    const normalizedPools = pools.map((p) => {
+      const rawRes =
+        Array.isArray(p.resources) && p.resources.length
+          ? p.resources
+          : [...String(p.key || '')].map((ch) => RES_ZH_MAP[ch] || ch);
+      const resList = rawRes.map(normResZh);
+      const isTriple = p.kind === 'triple' || resList.length === 3;
+      const matchKey = resList.slice().sort().join('|');
+      const alive = Boolean(p.alive);
+      const points = Number(p.points ?? 0);
+      const consolation = Boolean(p.consolation) || (!alive && points > 0);
+      return { resList, isTriple, matchKey, alive, points, consolation };
+    });
+    const sortRank = (r) =>
+      r.alive ? (r.isTriple ? 0 : 1) : r.isTriple ? 2 : 3;
+    normalizedPools.sort(
+      (a, b) => sortRank(a) - sortRank(b) || b.points - a.points,
+    );
+
+    const aliveCount = normalizedPools.filter((r) => r.alive).length;
+    const totalMatched = normalizedPools.reduce(
+      (sum, r) => sum + (matchedByKey.get(r.matchKey) || 0),
+      0,
+    );
+    el(
+      partBHead,
+      'small',
+      `活跃 ${aliveCount} / ${normalizedPools.length} 组合 · 当前匹配 ${totalMatched} 人`,
+    );
+
+    table(
+      ['类型', '身份组合', '状态', '奖池分值', '当前匹配人数', '预计人均'],
+      normalizedPools.map((r) => {
+        const matched = matchedByKey.get(r.matchKey) || 0;
+        const badgeText = r.alive
+          ? '正式奖池'
+          : r.consolation
+            ? '未激活 · 安慰池'
+            : '未激活 · 0分';
+        return [
+          r.isTriple ? '三身份' : '双身份',
+          r.resList.map((res) => `${resIcon(res)} ${res}`).join(' + '),
+          (td) =>
+            el(td, 'span', badgeText, 'pool-badge ' + (r.alive ? 'alive' : 'dead')),
+          `${r.points} 分`,
+          `${matched} 人`,
+          matched > 0 ? `${(r.points / matched).toFixed(2)} 分` : '—',
+        ];
+      }),
+      partB,
+    );
+  } else {
+    el(
+      partB,
+      'p',
+      '本场尚未生成正式奖池分配。正式场（10–40 人）开放入场后，点击上方「生成/预览本场世界与情报」，即可在此实时查看全部 10 个组合（6 双 + 4 三）的具体分值、匹配人数与预计人均。',
+      'pool-note',
+    );
+  }
+}
 function overview() {
   const people = state.people,
     entered = people.filter((p) => p.entered),
@@ -1184,6 +1400,7 @@ function overview() {
     if (briefing() && !state.paused)
       write(next, '结束讲解，立即开玩', () => run('endBriefing'), '');
   } else button(box, '查看内部结果', () => go(6), '');
+  renderPrizePoolPanel(view);
   const danger = section('谨慎操作');
   danger.className = 'dangerzone';
   const ops = actions(danger);
@@ -1794,6 +2011,7 @@ function render() {
           (td) => write(td, '调整积分', () => adjust(r)),
         ]),
     );
+    renderPrizePoolPanel(view);
   }
   if (page === 7)
     table(

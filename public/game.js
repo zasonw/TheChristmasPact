@@ -407,7 +407,7 @@ async function launch(k, demo) {
     }
     const remaining = state.rules.checks - (state.debits?.length || 0);
     if (await confirmAction('#' + item + ' · ' + names[k],
-      `剩余验证 ${remaining}/${state.rules.checks} 次。开始消耗 1 次并扣 1 分，成功返还 2 分。`, '开始验证（−1分）')) send();
+      `剩余验证 ${remaining}/${state.rules.checks} 次。开始消耗 1 次并扣 1 分，成功得 2 分（净 +1）并得知真假；失败或超时照扣 1 次，净 -1 且真假未知。`, '开始验证（−1分）')) send();
   } else if (demo || await confirmAction('准备正式挑战', '全员准备后开始倒数。', '继续准备')) send();
   function send() {
     if (
@@ -851,19 +851,19 @@ function openRulesDialog(s) {
   const items = [
     [
       '四种身份卡与结盟上限',
-      '入场随机获得 1 张身份卡（礼物 / 雪花 / 糖果 / 贺卡，仅作配对用，不代表分数）。必须找不同身份的伙伴结盟（同种身份无奖池；2 或 3 种不同身份有效，4 种全齐无奖池）。10–29 人每盟最多 3 人；30–39 人最多 4 人；40 人最多 5 人。',
+      '入场随机获得 1 张身份卡（🎁 礼物 / ❄️ 雪花 / 🍬 糖果 / 💌 贺卡，仅作配对用，不代表分数）。必须找不同身份的伙伴结盟：每场随机 4 个双身份 + 2 个三身份拥有正式奖池，纯同种或 4 种全齐无奖池。10–29 人每盟最多 3 人；30–39 人最多 4 人；40 人最多 5 人。',
     ],
     [
-      '联盟合作挑战（赢取秘密情报）',
-      '每个合格组合固定 3 次成功机会（手机上用 3 颗小星图标显示剩余次数，不是分数）。系统随机分配 4 款合作小游戏之一，赢一次只消耗 1 次机会并获得秘密情报（2 人 1 条 / 3 人 2 条，不直接加分），失败不扣机会不扣分。机会用完仍可留盟等待终局，也可换盟找新伙伴。',
+      '联盟合作挑战（赢取秘密情报 · 无总数上限）',
+      '每个新组合自带 3 次成功机会（手机用 3 颗小星显示剩余次数，不是分数）。系统随机分配 4 款合作小游戏之一，赢一次消耗 1 次机会并获得秘密情报（2 人 1 条 / 3 人 2 条，不直接加分），失败不扣机会不扣分。没有个人情报总数上限：机会用完可留盟等待终局，也可退出找新伙伴组新盟，立刻再获 3 次新机会。',
     ],
     [
-      '个人验证挑战（验证情报真假）',
-      `专属情报 100% 真实；秘密情报有真有假。为了确认某条秘密情报是真是假，每人共 ${checks} 次，iPad A/B 台共用，每条限一次：手机取 8 位码 → 免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款个人记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假，失败或超时照扣 1 次，净 -1，真假未知。`,
+      '个人验证挑战（iPad A/B 台 · 辨别情报真假）',
+      `专属情报 100% 真实；秘密情报有真有假。想确认某条秘密情报是真是假，每人共 ${checks} 次（A/B 台共用，每条限一次）：手机取 8 位码 → 空闲台免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假；失败或超时照扣 1 次，净 -1 且无法得知真假（失败不代表情报为假）。`,
     ],
     [
-      '积分平分与终局锁定',
-      '全场成绩统一用「分」计算。倒数归零自动锁定，匹配同一奖池的所有联盟玩家共同平分该奖池，再加个人验证净分与终局隐藏加成。',
+      '奖池平分与终局锁定',
+      '全场成绩统一用「分」计算。倒数归零自动锁定，匹配同一奖池的所有玩家共同平分该奖池（如 3 组共 9 人选同一组合，则 9 人共同平分），再加个人验证净分与终局隐藏加成。',
     ],
   ];
   const list = add(dialog, 'dl');
@@ -912,7 +912,7 @@ function allianceProgress(root, s) {
     const tip = add(
       root,
       'p',
-      '本盟 3 颗星已用完：你可以继续留在当前联盟等待终局计分，也可以退出后另寻盟友重新挑战。',
+      '本盟 3 颗星已用完：可继续留盟等待终局平分，也可退出找新伙伴组新盟，立刻再获 3 次新机会（无个人情报总数上限）。',
     );
     tip.className = 'zero-star-tip';
   }
@@ -947,14 +947,14 @@ function renderAllianceCombo(root, s) {
   if (!s.members || s.members.length < 2 || !s.teamInfo?.length) return;
   const uniqueRes = [...new Set(s.teamInfo.map((row) => normResource(row[1])).filter(Boolean))];
   if (!uniqueRes.length) return;
-  const countLabel = { 1: '单资源', 2: '双资源', 3: '三资源', 4: '四资源' }[uniqueRes.length] || `${uniqueRes.length}资源`;
+  const countLabel = { 1: '单身份', 2: '双身份', 3: '三身份', 4: '四身份' }[uniqueRes.length] || `${uniqueRes.length}身份`;
   const box = add(root, 'div');
   box.className = 'combo-summary';
-  add(box, 'strong', `当前资源组合：${uniqueRes.join(' + ')}（${countLabel}）`);
+  add(box, 'strong', `当前身份组合：${uniqueRes.join(' + ')}（${countLabel}）`);
   const notes = [];
-  if (uniqueRes.length === 1) notes.push('（单资源暂无组合）');
-  else if (uniqueRes.length === 4) notes.push('（四资源无奖池）');
-  if (uniqueRes.length < s.teamInfo.length) notes.push('（同类资源重复不增加组合数）');
+  if (uniqueRes.length === 1) notes.push('（单身份暂无组合）');
+  else if (uniqueRes.length === 4) notes.push('（四身份无奖池）');
+  if (uniqueRes.length < s.teamInfo.length) notes.push('（同类身份重复不增加组合数）');
   if (notes.length) add(box, 'small', notes.join(' '));
 }
 function teamPage(s) {
@@ -1140,7 +1140,7 @@ function intelPage(s) {
       'p',
       '剩余验证 ' +
         remaining +
-        ' 次（共 ' + s.rules.checks + ' 次）。A、B 台共用，每条限一次。可输入别人分享的本场编号，查询和配对免费。',
+        ' 次（共 ' + s.rules.checks + ' 次）。A/B 台共用，每条仅一次，失败或超时照扣次数且真假未知。可输入别人分享的本场编号，查询和配对免费。',
     ).className = 'meta-line';
     const input = field(box, '输入情报编号');
     input.inputMode = 'text';
@@ -1453,8 +1453,7 @@ function render(s) {
             (s.final.combination || '未匹配') +
             ' · ' +
             Number(s.final.alliance ?? 0).toFixed(2) +
-            ' 分' +
-            (s.final.consolation ? '（安慰池保底）' : ''),
+            ' 分',
         );
         if (Number(s.final.pool_players) > 0) {
           add(end, 'p', `本池共 ${s.final.pool_players} 人共同平分`).className = 'meta-line';
