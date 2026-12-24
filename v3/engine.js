@@ -1297,42 +1297,38 @@ function buildTableInfoClues(normRoster, rng) {
       });
     }
   }
-  // 4. Front half zone counts (4)
+  // 4. Non-owner partner pool count per resource (4)
   for (const r of resNames) {
+    const others = n - cnt[r];
     pool.push({
-      clue: `编号 ${p1}–${pMid} 号玩家中，持有「${r}」的有 ${frontCnt[r]} 人。`,
-      predicate: { rule: 'T1_FRONT_HALF', range: [p1, pMid], resource: r, count: frontCnt[r] },
+      clue: `除了「${r}」以外，全场其他身份的玩家共有 ${others} 人，均可与「${r}」配对结盟。`,
+      predicate: { rule: 'T1_OTHER_CNT', resource: r, count: others },
     });
   }
-  // 5. Back half zone counts (4)
+  // 5. Crowding warning per resource (4)
+  for (const r of resNames) {
+    if (cnt[r] > 0) {
+      pool.push({
+        clue: `若本场全部「${r}」玩家（${cnt[r]} 人）都挤进同一个奖池，每人最多只能分到该池的 1/${cnt[r]}。`,
+        predicate: { rule: 'T1_CROWD_SHARE', resource: r, count: cnt[r] },
+      });
+    }
+  }
+  // 6. Per-resource combo structure reminders (4)
   for (const r of resNames) {
     pool.push({
-      clue: `编号后半区（${pMid1}–${pEnd} 号）持有「${r}」的玩家有 ${backCnt[r]} 人。`,
-      predicate: { rule: 'T1_BACK_HALF', range: [pMid1, pEnd], resource: r, count: backCnt[r] },
+      clue: `含「${r}」的双身份组合共有 3 种、三身份组合共有 3 种，需靠秘密情报与验证辨别哪些有正式奖池。`,
+      predicate: { rule: 'T1_COMBO_SPACE', resource: r },
     });
   }
-  // 6. Odd / even number zone counts (8)
-  for (const r of resNames) {
+  // 7. Triple-resource union counts (4)
+  for (let i = 0; i < 4; i++) {
+    const excl = resNames[i];
+    const trio = resNames.filter((_, idx) => idx !== i);
+    const total = n - cnt[excl];
     pool.push({
-      clue: `奇数编号玩家中，持有「${r}」的有 ${oddCnt[r]} 人。`,
-      predicate: { rule: 'T1_ODD_CNT', resource: r, count: oddCnt[r] },
-    });
-    pool.push({
-      clue: `偶数编号玩家中，持有「${r}」的有 ${evenCnt[r]} 人。`,
-      predicate: { rule: 'T1_EVEN_CNT', resource: r, count: evenCnt[r] },
-    });
-  }
-  // 7. Front vs back zone comparison per resource (4)
-  for (const r of resNames) {
-    const diff = frontCnt[r] - backCnt[r];
-    const clue = diff === 0
-      ? `持有「${r}」的玩家在编号前半区和后半区人数相同。`
-      : diff > 0
-        ? `持有「${r}」的玩家在编号前半区比后半区多 ${diff} 人。`
-        : `持有「${r}」的玩家在编号后半区比前半区多 ${-diff} 人。`;
-    pool.push({
-      clue,
-      predicate: { rule: 'T1_ZONE_DIFF', resource: r, diff },
+      clue: `本场持有「${trio[0]}」「${trio[1]}」或「${trio[2]}」的玩家合计 ${total} 人。`,
+      predicate: { rule: 'T1_TRIPLE_SUM', resources: trio, count: total },
     });
   }
   // 8. Resource spread — emitted ONLY when max !== min (0 or 1)
@@ -1341,7 +1337,7 @@ function buildTableInfoClues(normRoster, rng) {
   const minR = Math.min(...resVals);
   if (maxR > minR) {
     pool.push({
-      clue: `本场人数最多的资源有 ${maxR} 人持有，最少的资源有 ${minR} 人持有。`,
+      clue: `本场人数最多的身份有 ${maxR} 人持有，最少的身份有 ${minR} 人持有。`,
       predicate: { rule: 'T1_RES_SPREAD', max: maxR, min: minR },
     });
   }
@@ -1935,12 +1931,25 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
 
   const combinedT1 = [...poolHintItems, ...tableInfoItems];
   rng.shuffle(combinedT1);
+  const usedT1 = new Set();
+  const assignedT1 = normRoster.map((player) => {
+    const matchIdx = combinedT1.findIndex(
+      (item, i) => !usedT1.has(i) && player.resource && item.clue.includes(player.resource),
+    );
+    if (matchIdx !== -1) {
+      usedT1.add(matchIdx);
+      return combinedT1[matchIdx];
+    }
+    const anyIdx = combinedT1.findIndex((_, i) => !usedT1.has(i));
+    usedT1.add(anyIdx);
+    return combinedT1[anyIdx];
+  });
   const tier1Clues = normRoster.map((player, idx) => ({
     player_no: player.player_no,
     clue_code: `T1-${String(idx + 1).padStart(2, '0')}`,
-    category: combinedT1[idx].category,
-    clue: combinedT1[idx].clue,
-    predicate: combinedT1[idx].predicate,
+    category: assignedT1[idx].category,
+    clue: assignedT1[idx].clue,
+    predicate: assignedT1[idx].predicate,
   }));
 
   // 6. Build decoy_worlds metadata (private audit only)
