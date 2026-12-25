@@ -203,6 +203,18 @@ try {
       id,
     );
     assert.equal(secretCount, 4, `Case B expected P01 to hold 4 secret intels, got ${secretCount}`);
+    // Everyone else has collected the remaining stock.
+    await sql("update pact_admin.intel set owners=array[4,5] where sid=$1 and tier='secret' and cardinality(owners)=0", id);
+    const recycled = await winRelayRound(1, 3, 'recycle');
+    assert.equal(recycled.allianceRemaining, 1);
+    assert.equal(recycled.intel.length, 5);
+    assert.equal(await sql('select count(*)::int v from pact_admin.intel where sid=$1 and owners=array[1,3,4,5]', id), 1);
+    await sql("update pact_admin.intel set owners=array[1,4,5] where sid=$1 and tier='secret' and not (owners @> array[1,3])", id);
+    const shared = await winRelayRound(1, 3, 'partial overlap');
+    assert.equal(shared.allianceRemaining, 0);
+    assert.equal(shared.intel.length, 20);
+    assert.equal((await play(3)).intel.length, 3);
+    assert.equal(await sql('select count(*)::int v from pact_admin.intel where sid=$1 and owners=array[1,3,4,5]', id), 2);
     console.log(`Case B PASS: cap IS NOT NULL (20p V3.1), [1,2] exhausted to 0, [1,3] reset to 3, P01 holds ${secretCount} secret intels`);
   }
 

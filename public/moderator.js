@@ -1256,7 +1256,7 @@ function overview() {
     ['已入场 / 本场人数', entered.length + ' / ' + people.length],
     ['未结盟', entered.length - joined.length],
     ['联盟数量', new Set(joined.map((p) => p.team)).size],
-    ['剩余情报', state.monitor.stock - state.monitor.held],
+    ['未发放情报', state.monitor.stock || '0（可跨盟再发）'],
     ['已预留', state.monitor.held],
   ]) {
     el(el(metrics, 'div', title, 'metric'), 'b', num);
