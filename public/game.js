@@ -627,7 +627,7 @@ function challenge(r, n) {
   const box = section();
   sectionHead(box, (r.demo ? '示范中 · ' : '') + names[r.kind], r.station ? null : r.kind);
   if (r.state === 'waiting') {
-    add(box, 'p', r.demo ? '等待一位队友加入示范' : '全员准备后自动开始');
+    add(box, 'p', r.demo ? `已准备 ${r.ready.length}/${state.members.length} · 全员加入后开始示范` : '全员准备后自动开始');
     if (!state.modern && r.kind === 'split')
       add(box, 'p', '由 ' + code(r.leader) + ' 提交').className = 'meta-line';
     if (!r.demo) {
@@ -743,8 +743,10 @@ function challenge(r, n) {
         : why[r.state] || states[r.state],
     );
     if (r.demo) {
-      if (r.kind === 'relay') add(box, 'p', '按 3 → 8 的顺序送出。');
-      else if (r.kind === 'order')
+      if (r.kind === 'relay') {
+        const numbers = [...r.board].sort((a, b) => a - b);
+        add(box, 'p', '按 ' + numbers.join(' → ') + ' 的顺序送出。');
+      } else if (r.kind === 'order')
         for (const [id, list] of Object.entries(r.answers || {}))
           add(
             box,
@@ -1448,6 +1450,7 @@ function render(s) {
       code(s.practice.leader) + ' 邀请你示范 · ' + names[s.practice.kind],
       'banner-card',
     );
+    add(demo, 'p', `全盟 ${s.members.length} 人加入后开始，不扣星、不发情报。`);
     const row = actionRow(demo);
     button(row, '加入示范', () => sync('ready', { id: s.practice.id }));
     button(

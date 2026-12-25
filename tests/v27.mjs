@@ -494,6 +494,54 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
     }
     assert.deepEqual((await play(1)).members, members);
     assert.equal((await play(1)).allianceRemaining, 3);
+    // Roll back each draw so the scored game and its stock stay untouched.
+    for (const kind of ['order','split','relay','common']) {
+      await db.exec('begin');
+      try {
+        await setGames(kind);
+        await draw();
+        const before = await play(1);
+        ok(await play(1, 'open', {kind, demo:true}));
+        const demoId = (await play(1)).round.id;
+        for (const n of members.slice(1).reverse()) {
+          const waiting = (await play(1)).round;
+          assert.equal(waiting.state, 'waiting');
+          assert.equal(waiting.ready.length, size - n + 1);
+          assert.equal((await play(n)).practice.id, demoId);
+          ok(await play(n, 'ready', {id:demoId}));
+          if (n !== 2) ok(await play(n, 'ready', {id:demoId}));
+        }
+        await sql('update pact_admin.rounds set began=now() where id=$1', demoId);
+        const views = await Promise.all(members.map(async n => (await play(n)).round));
+        assert.ok(views.every(v => v.state === 'playing' && v.players.length === size));
+        const sequence = [...members];
+        let value = [1,2,3,4];
+        if (kind === 'order') {
+          for (const v of views) assert.deepEqual([...v.board].sort(), value);
+        } else if (kind === 'split') {
+          const digits = [];
+          for (const v of views) for (const [i,d] of v.cells) digits[i-1] = d;
+          value = digits.join('');
+        } else if (kind === 'relay') {
+          assert.equal(new Set(views.map(v => v.number)).size, size);
+          sequence.sort((a,b) => views[a-1].number - views[b-1].number);
+          value = true;
+        } else {
+          value = views[0].board.find(x => views.every(v => v.board.includes(x)));
+        }
+        for (const n of sequence) {
+          assert.equal((await play(n)).round.state,'playing');
+          ok(await answer(n,demoId,value));
+        }
+        const after = await play(1);
+        assert.equal(after.round.state,'won');
+        assert.equal(after.round.items,null);
+        assert.equal(after.allianceRemaining,before.allianceRemaining);
+        assert.deepEqual(after.intel,before.intel);
+      } finally {
+        await db.exec('rollback');
+      }
+    }
     await draw();
 
     const failed = await begin('common');
@@ -530,9 +578,9 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
   await draw();
   ok(await play(1, 'open', {kind:'common', demo:true}));
   const practice = (await play(1)).round.id;
-  ok(await play(2, 'ready', {id:practice}));
+  for (const n of [2,3,4,5]) ok(await play(n, 'ready', {id:practice}));
   await sql('update pact_admin.rounds set began=now() where id=$1', practice);
-  const demoResult = await finishCommon(practice, [1,2], true);
+  const demoResult = await finishCommon(practice, [1,2,3,4,5], true);
   assert.equal(demoResult.result.round.state, 'won');
   assert.equal(demoResult.result.round.items, null);
   assert.equal(demoResult.result.allianceRemaining, 2);
