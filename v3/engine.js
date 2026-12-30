@@ -1,4 +1,4 @@
-// Christmas Pact V3.1 — Pure ESM World, Pool & Intelligence Engine
+// Christmas Pact V3.3 — Pure ESM World, Pool & Intelligence Engine
 // Zero external dependencies; factorized (P x T) bitmask engine for Cloudflare Workers Free (10ms CPU).
 
 export const RESOURCES = ['G', 'S', 'C', 'K'];
@@ -9,13 +9,8 @@ export const PAIRS = ['GS', 'GC', 'GK', 'SC', 'SK', 'CK'];
 export const TRIS = ['GSC', 'GSK', 'GCK', 'SCK'];
 export const SETS = [...PAIRS, ...TRIS]; // 0..5 pairs, 6..9 triples
 
-const BASE_PAIR_VALS = [16, 12, 13, 11];
-const BASE_TRI_VALS = [50, 48, 57, 55];
-
-const PAIR_A = 1.12;
-const PAIR_B = 0.030;
-const TRIPLE_A = 0.64;
-const TRIPLE_C = 0.00160;
+import { BASE_PAIR_VALS, BASE_TRI_VALS, computePools, radius, consolationRadius } from '../public/pool-rules.js';
+export { allianceCap, computePools } from '../public/pool-rules.js';
 
 const RES_PAIR_IDX = [
   [0, 1, 2], // G
@@ -63,37 +58,41 @@ const TRI_PERMS = permutations(BASE_TRI_VALS, 2);   // 12
 // ---------------------------------------------------------------------------
 // 1. Public Pool & Sizing Helpers
 // ---------------------------------------------------------------------------
-export function allianceCap(n) {
-  if (n < 30) return 3;
-  if (n < 40) return 4;
-  return 5;
+// Keep the rank ordering used by the clue predicates. Vary the total too,
+// so knowing three slots and attendance does not reveal the fourth.
+function drawTiers(base, rng) {
+  const budget = base.reduce((a,b) => a+b, 0);
+  const order = [0,1,2,3].sort((a,b) => base[a]-base[b]);
+  for (let i=0; i<128; i++) {
+    const values = base.map(v => v + rng.int(2*radius(v)+1) - radius(v));
+    if (order.some((slot,j) => j && values[slot] <= values[order[j-1]])) continue;
+    if (Math.abs(values.reduce((a,b) => a+b, 0) - budget) <= budget * 0.04)
+      return values;
+  }
+  return null;
 }
 
-export function computePools(n, variant = 'C15') {
-  const count = Math.max(10, Math.min(40, Math.trunc(Number(n) || 10)));
-  const v = variant === 'A' ? 'A' : 'C15';
-  const mp = PAIR_A + PAIR_B * count;
-  const mt = TRIPLE_A + TRIPLE_C * count * count;
-  const pairValues = BASE_PAIR_VALS.map((b) => Math.round(b * mp));
-  const tripleValues = BASE_TRI_VALS.map((b) => Math.round(b * mt));
-  const avgPair = (pairValues[0] + pairValues[1] + pairValues[2] + pairValues[3]) / 4;
-  const avgTriple = (tripleValues[0] + tripleValues[1] + tripleValues[2] + tripleValues[3]) / 4;
-  const consolationRate = v === 'C15' ? 0.15 : 0;
-  const consolationPair = v === 'C15' ? Math.round(avgPair * 0.15) : 0;
-  const consolationTriple = v === 'C15' ? Math.round(avgTriple * 0.15) : 0;
-  return {
-    n: count,
-    variant: v,
-    mp,
-    mt,
-    pairValues,
-    tripleValues,
-    avgPair,
-    avgTriple,
-    consolationRate,
-    consolationPair,
-    consolationTriple,
-  };
+// Rank predicates are preserved by drawTiers. Recheck sums and differences
+// on the final integer amounts, including the three alternative worlds.
+function hintsMatch(fs, selected, poolCfg, scaledW0) {
+  const triples = Array.from(scaledW0.slice(6)).filter(Boolean).sort((a,b) => a-b);
+  const pairSum = r => RES_PAIR_IDX[r].reduce((sum,i) => sum + scaledW0[i], 0);
+  for (const index of selected) {
+    const [op,a,b] = fs.t1List[index].desc;
+    const value = op.startsWith('trsum') ? triples[1]+triples[0] : triples[1]-triples[0];
+    const limit = Math.round(a * poolCfg.mt);
+    if ((op === 'res_psum_gt' && pairSum(a) <= pairSum(b)) ||
+        (['trsum_gt','trdiff_gt'].includes(op) && value <= limit) ||
+        (['trsum_lt','trdiff_lt'].includes(op) && value >= limit)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function consolationDraw(base, rng) {
+  const delta = consolationRadius(base);
+  return base + rng.int(2*delta+1) - delta;
 }
 
 const T2_ANCHORS = [
@@ -1837,16 +1836,8 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
   const specs = buildT2Specs();
   const rng = createRng(seedHex);
   const poolCfg = computePools(n, cleanVariant);
-  // Move points between the highest and lowest slots. Preserve the tier
-  // budgets, order and C15 means. Keep world selection on its own RNG.
-  const spread = createRng('spread:' + seedHex);
-  for (const [slots, high, low, range] of [
-    [poolCfg.pairValues, 0, 3, 3], [poolCfg.tripleValues, 2, 1, 4],
-  ]) {
-    const delta = 1 + spread.int(range);
-    slots[high] += delta;
-    slots[low] -= delta;
-  }
+  const prizes = createRng('prizes-v33:' + seedHex);
+  const {pairValues, tripleValues} = poolCfg;
   const targetT2 = recommendedTier2Count(n);
   const kT1 = Math.min(8, n);
   const rosterHash = computeRosterHash(normRoster);
@@ -1876,7 +1867,18 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
     if (!worlds4) {
       reasons.push('未能在 M1 内找到满足 2x2-Entangled 约束的诱饵世界组');
     } else {
-      tier2Clues = buildTier2Library(fs, specs, worlds4, poolCfg, targetT2, rng);
+      // Sampling amounts is cheap. Limit full library builds per Worker request.
+      let builds = 0;
+      for (let attempt = 0; attempt < 24 && builds < 2 && !tier2Clues; attempt++) {
+        poolCfg.pairValues = drawTiers(pairValues, prizes);
+        poolCfg.tripleValues = drawTiers(tripleValues, prizes);
+        if (!poolCfg.pairValues || !poolCfg.tripleValues) continue;
+        const maps = makeScaleMaps(poolCfg);
+        if (!worlds4.every(([p,t]) =>
+          hintsMatch(fs, t1Res.sel, poolCfg, scalePTValues(fs,p,t,poolCfg,maps)))) continue;
+        builds++;
+        tier2Clues = buildTier2Library(fs, specs, worlds4, poolCfg, targetT2, rng);
+      }
       if (!tier2Clues || tier2Clues.length !== targetT2) {
         reasons.push(`Tier-2 严格对称去重题库不足目标 ${targetT2} 条`);
       }
@@ -1919,7 +1921,7 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
     const points = alive
       ? scaledW0[i]
       : consolation
-        ? (isPair ? poolCfg.consolationPair : poolCfg.consolationTriple)
+        ? consolationDraw(isPair ? poolCfg.consolationPair : poolCfg.consolationTriple, prizes)
         : 0;
     const id = isPair ? `P${++pIdx}` : `T${++tIdx}`;
     const entry = { id, key, resources, kind: isPair ? 'pair' : 'triple', points, alive, consolation };
@@ -1931,21 +1933,6 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
   for (const c of activeCombos) for (const r of c.resources) resDegrees[r]++;
 
   // 5. Build Tier-1 clues (K_t1 pool_hint + (N - K_t1) table_info — visually indistinguishable!)
-  // Reject drafts where a changed spread or rounding would invalidate
-  // any guaranteed-true numerical starting hint.
-  const triples = Array.from(scaledW0.slice(6)).filter(Boolean).sort((a,b) => a-b);
-  const pairSum = r => RES_PAIR_IDX[r].reduce((sum,i) => sum + scaledW0[i], 0);
-  for (const index of t1Res.sel) {
-    const [op,a,b] = fs.t1List[index].desc;
-    const value = op.startsWith('trsum') ? triples[1]+triples[0] : triples[1]-triples[0];
-    const limit = Math.round(a * poolCfg.mt);
-    if ((op === 'res_psum_gt' && pairSum(a) <= pairSum(b)) ||
-        (['trsum_gt','trdiff_gt'].includes(op) && value <= limit) ||
-        (['trsum_lt','trdiff_lt'].includes(op) && value >= limit)) {
-      return { passed:false, retryable:true, seed:seedHex, snapshot:null,
-        audit:{ reasons:['动态档位与初始情报不符，请重抽'] } };
-    }
-  }
   const poolHintItems = t1Res.sel.map((t1Idx) => {
     const { fam, desc } = fs.t1List[t1Idx];
     return { category: 'pool_hint', clue: renderT1Clue(desc, poolCfg), predicate: { fam, desc } };
@@ -2038,8 +2025,7 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
       variant: cleanVariant,
       pairValues: poolCfg.pairValues, tripleValues: poolCfg.tripleValues,
       consolation_rate: poolCfg.consolationRate,
-      consolation_pair: poolCfg.consolationPair,
-      consolation_triple: poolCfg.consolationTriple,
+      prize_version: '3.3',
       decoy_arch: '2x2-Entangled',
       decoy_count: 3,
       max_pool_t1: kT1,

@@ -1,3 +1,4 @@
+import { allianceCap, computePools, radius, consolationRadius } from './pool-rules.js';
 import { openPractice } from './practice-ui.js';
 import { openSandbox } from './sandbox-ui.js';
 import { api, exchange } from './access.js';
@@ -50,29 +51,12 @@ const normResZh = (r) => (r === '星星' ? '雪花' : r);
 const RES_ZH_MAP = { G: '礼物', S: '雪花', C: '糖果', K: '贺卡' };
 const RES_ICON = { 礼物: '🎁', 雪花: '❄️', 糖果: '🍬', 贺卡: '💌' };
 const resIcon = (r) => RES_ICON[normResZh(r)] || '🎄';
-function computeV3PoolsForN(n, variant = 'C15') {
-  const N = Math.min(40, Math.max(10, Math.round(Number(n) || 20)));
-  const v = variant === 'A' ? 'A' : 'C15';
-  const mp = 1.12 + 0.030 * N;
-  const mt = 0.64 + 0.00160 * N * N;
-  const pairValues = [16, 12, 13, 11].map((b) => Math.round(b * mp));
-  const tripleValues = [50, 48, 57, 55].map((b) => Math.round(b * mt));
-  const avgPair = pairValues.reduce((a, b) => a + b, 0) / 4;
-  const avgTriple = tripleValues.reduce((a, b) => a + b, 0) / 4;
-  const consolationPair = v === 'A' ? 0 : Math.round(avgPair * 0.15);
-  const consolationTriple = v === 'A' ? 0 : Math.round(avgTriple * 0.15);
-  const allianceCap = N === 40 ? 5 : N >= 30 ? 4 : 3;
-  return {
-    N,
-    mp,
-    mt,
-    pairValues,
-    tripleValues,
-    consolationPair,
-    consolationTriple,
-    allianceCap,
-    variant: v,
-  };
+function poolRange(values) {
+  const low = Math.min(...values), high = Math.max(...values);
+  return (low - radius(low)) + '–' + (high + radius(high)) + ' 分';
+}
+function consolationRange(value) {
+  return (value - consolationRadius(value)) + '–' + (value + consolationRadius(value));
 }
 function getV3Variant() {
   return (
@@ -602,9 +586,9 @@ function settings() {
     return s;
   };
   const variant = select(
-    'V3.2 积分池方案',
+    'V3.3 积分池方案',
     [
-      ['C15', 'C15 · 15% 安慰池（默认）'],
+      ['C15', 'C15 · 动态安慰池（默认，基准 15%）'],
       ['A', 'A · 无安慰池（纯死池 0 分）'],
     ],
     getV3Variant(),
@@ -835,10 +819,8 @@ async function generateV3World() {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       v3Progress = `生成中…（第 ${attempt}/${maxAttempts} 次尝试）`;
       render();
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const res = await api('admin', 'v3-generate', {
         sessionId: state.id,
-        seed,
         variant,
         checks,
       });
@@ -847,7 +829,6 @@ async function generateV3World() {
         v3State = {
           sessionId: state.id,
           passed: true,
-          seed: res.seed ?? seed,
           roster_hash: res.roster_hash ?? res.preview?.roster_hash ?? null,
           roster_n: res.preview?.roster_n ?? res.roster_n ?? null,
           variant: res.preview?.variant ?? variant,
@@ -855,7 +836,7 @@ async function generateV3World() {
           preview: res.preview ?? null,
           attempts: attempt,
         };
-        flash = `本场 V3.2 奖池与情报已生成（第 ${attempt} 次尝试通过审计）`;
+        flash = `本场 V3.3 奖池与情报已生成（第 ${attempt} 次尝试通过审计）`;
         setTimeout(() => (flash = ''), 4500);
         await refresh();
         return;
@@ -864,7 +845,6 @@ async function generateV3World() {
         v3State = {
           sessionId: state.id,
           passed: false,
-          seed: res.seed ?? seed,
           audit: res.audit ?? null,
           preview: res.preview ?? null,
           error: res.error || '生成未通过防泄露审计',
@@ -878,7 +858,6 @@ async function generateV3World() {
     v3State = {
       sessionId: state.id,
       passed: false,
-      seed: lastRes?.seed ?? null,
       audit: lastRes?.audit ?? null,
       preview: lastRes?.preview ?? null,
       error: `连续 ${maxAttempts} 次尝试未找到通过防泄露审计的世界，请重试。`,
@@ -910,7 +889,6 @@ function activeV3Draft() {
   if (!local && !server) return null;
   return {
     passed: local?.passed ?? (server?.leakage_audit?.passed ?? server?.passed ?? false),
-    seed: local?.seed ?? server?.generator_seed ?? server?.seed ?? null,
     roster_hash: local?.roster_hash ?? server?.roster_hash ?? null,
     roster_n: local?.roster_n ?? server?.roster_n ?? null,
     variant:
@@ -959,14 +937,14 @@ function renderV3Preview(box, n, formal) {
     if (formal)
       line(
         v3Box,
-        '正式开场前请先生成并预览本场 V3.2 世界与情报（自动重试最多 15 次以适配 Workers 免费版 10ms CPU 限制）。',
+        '正式开场前请先生成并预览本场 V3.3 世界与情报（自动重试最多 15 次以适配 Workers 免费版 10ms CPU 限制）。',
       );
     return { ready: false, drifted: false };
   }
   const detailsEl = el(v3Box, 'details', null, 'v3-preview');
   if (!draft.passed || drifted) detailsEl.open = true;
   const sum = el(detailsEl, 'summary');
-  el(sum, 'span', '本场 V3.2 世界与情报预览（仅主持人可见）');
+  el(sum, 'span', '本场 V3.3 世界与情报预览（仅主持人可见）');
   el(
     sum,
     'span',
@@ -979,10 +957,10 @@ function renderV3Preview(box, n, formal) {
   const variantLabel =
     draft.variant === 'A'
       ? 'A · 无安慰池（死池 0 分）'
-      : 'C15 · 15% 安慰池（死池保底、无愿望 +2）';
+      : 'C15 · 动态安慰池（基准 15%）';
   line(
     detailsEl,
-    `方案：${variantLabel} · 人数 ${draft.roster_n ?? n} · 种子 ${draft.seed ?? '—'}` +
+    `方案：${variantLabel} · 人数 ${draft.roster_n ?? n}` +
       (draft.attempts ? ` · 第 ${draft.attempts} 次通过` : '') +
       (draft.roster_hash ? ` · hash ${String(draft.roster_hash).slice(0, 8)}` : ''),
   );
@@ -1056,10 +1034,10 @@ function renderPrizePoolPanel(root) {
       ? Math.min(40, Math.max(10, Math.round(Number(poolPreviewN) || clampedEnabled)))
       : clampedEnabled;
 
-  // Part A — 人数预览 · 基准分值（本场随机分配见下方）
+  // Part A — 人数预览 · 随机分值范围（实际分配见下方）
   const partA = el(panel, 'div', null, 'pool-subblock');
   const pickerRow = el(partA, 'div', null, 'pool-n-picker');
-  el(pickerRow, 'h3', '人数预览 · 基准分值（本场随机分配见下方）');
+  el(pickerRow, 'h3', '人数预览 · 随机分值范围（实际分配见下方）');
   const pickerControls = el(pickerRow, 'div', null, 'inline');
   const lbl = el(pickerControls, 'label', '预览人数 N（10–40）');
   lbl.className = 'inline';
@@ -1087,17 +1065,17 @@ function renderPrizePoolPanel(root) {
   const strip = el(partA, 'div', null, 'pool-tier-strip');
   const sandboxNote = el(partA, 'p', '', 'pool-note');
   const updateTierStrip = (targetN) => {
-    const calc = computeV3PoolsForN(targetN, variant);
+    const calc = computePools(targetN, variant);
     strip.replaceChildren();
     const cards = [
-      ['适用人数 / 每盟上限', `${calc.N} 人 · 最多 ${calc.allianceCap} 人/盟`],
-      ['活跃双身份奖池（4 档）', `${calc.pairValues.join(' / ')} 分`],
-      ['活跃三身份奖池（4 选 2）', `${calc.tripleValues.join(' / ')} 分`],
+      ['适用人数 / 每盟上限', `${calc.n} 人 · 最多 ${allianceCap(calc.n)} 人/盟`],
+      ['活跃双身份奖池（4 档）', poolRange(calc.pairValues)],
+      ['活跃三身份奖池（4 选 2）', poolRange(calc.tripleValues)],
       [
         `未激活组合（${calc.variant}）`,
         calc.variant === 'A'
           ? '死池 0 分'
-          : `双池 ${calc.consolationPair} 分 · 三池 ${calc.consolationTriple} 分`,
+          : `双池 ${consolationRange(calc.consolationPair)} 分 · 三池 ${consolationRange(calc.consolationTriple)} 分`,
       ],
     ];
     for (const [label, val] of cards) {
@@ -1107,7 +1085,7 @@ function renderPrizePoolPanel(root) {
     }
     if (enabledCount < 10) {
       sandboxNote.hidden = false;
-      sandboxNote.textContent = `当前启用 ${enabledCount} 人（试玩/沙盒模式），以上按 ${calc.N} 人正式场公式预览；可调整人数查看 10–40 人档位。`;
+      sandboxNote.textContent = `当前启用 ${enabledCount} 人（试玩/沙盒模式），以上按 ${calc.n} 人正式场公式预览；可调整人数查看 10–40 人档位。`;
     } else {
       sandboxNote.hidden = true;
       sandboxNote.textContent = '';
@@ -1398,7 +1376,7 @@ function overview() {
           if (
             confirm(
               formal
-                ? `冻结当前启用 ${enabledCount} 张卡（目前已有 ${entered.length} 人入场，晚到玩家开场后可直接扫码进入）与 V3.2 世界草稿并开始正式场？`
+                ? `冻结当前启用 ${enabledCount} 张卡（目前已有 ${entered.length} 人入场，晚到玩家开场后可直接扫码进入）与 V3.3 世界草稿并开始正式场？`
                 : '开始试玩？',
             )
           )
@@ -1546,7 +1524,7 @@ const opsText = {
   score: '调整积分',
   cancelRound: '取消挑战',
   dissolve: '解散联盟',
-  saveV3Draft: '生成V3.2世界草稿',
+  saveV3Draft: '生成V3.3世界草稿',
 };
 const BALANCED_RESOURCES = ['礼物', '雪花', '糖果', '贺卡'];
 let balancedTarget = 20;

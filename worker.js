@@ -246,7 +246,7 @@ export default {
         if (!Array.isArray(ctx.roster) || ctx.roster.length < 10 || ctx.roster.length > 40) {
           return reply({ ok: false, passed: false, retryable: false, error: '当前入场人数需在 10–40 人之间方可生成' }, 409);
         }
-        const seed = body.seed != null && String(body.seed).trim() !== '' ? String(body.seed) : randomKey();
+        const seed = randomKey();
         const variant = body.variant === 'A' ? 'A' : body.variant === 'C15' ? 'C15' : (ctx.variant || 'C15');
         const checks = body.checks ?? ctx.checks ?? 5;
         const attempt = generateV3Attempt({ roster: ctx.roster, seed, variant, checks });
@@ -285,8 +285,7 @@ export default {
             roster_hash: snap.roster_hash,
             variant: snap.config_params.variant,
             consolation_rate: snap.config_params.consolation_rate,
-            consolation_pair: snap.config_params.consolation_pair,
-            consolation_triple: snap.config_params.consolation_triple,
+            prize_version: snap.config_params.prize_version,
             active_combos: snap.active_combos,
             pools: snap.pools,
             t1_pool_count: attempt.audit.t1_pool_count,

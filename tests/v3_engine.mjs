@@ -89,7 +89,7 @@ assert.equal(h1, expectedSha, 'Pure-JS SHA-256 must match Node crypto');
 assert.equal(h1, h2, 'computeRosterHash must be order & alias independent');
 console.log('[PASS] computeRosterHash matches Node SHA-256');
 
-// 4. Verify full V3.1 invariants across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40
+// 4. Verify full V3.3 invariants across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40
 function generateWithRetry(roster, variant, baseSeed) {
   for (let i = 0; i < 20; i++) {
     const res = generateV3Attempt({ roster, seed: `${baseSeed}-${i}`, variant });
@@ -102,18 +102,22 @@ function generateWithRetry(roster, variant, baseSeed) {
 for (const n of [20,30,40]) {
   const roster = makeRoster(n);
   const base = computePools(n);
-  const values = new Set();
-  for (let k=0; k<6; k++) {
+  const slots = Array.from({length:12}, () => new Set());
+  const sum = xs => xs.reduce((a,b) => a+b,0);
+  for (let k=0; k<20; k++) {
     const {snapshot} = generateWithRetry(roster,'C15','reroll-'+n+'-'+k);
-    const sum = xs => xs.reduce((a,b) => a+b,0);
     const {pairValues, tripleValues} = snapshot.config_params;
-    assert.equal(sum(pairValues),sum(base.pairValues));
-    assert.equal(sum(tripleValues),sum(base.tripleValues));
-    values.add(JSON.stringify([pairValues,tripleValues]));
+    for (const [values, reference] of [[pairValues,base.pairValues],[tripleValues,base.tripleValues]]) {
+      assert.ok(Math.abs(sum(values)-sum(reference)) <= sum(reference)*0.04);
+      assert.equal(new Set(values).size,4);
+      values.forEach((v,i) => assert.ok(Math.abs(v-reference[i]) <= Math.round(reference[i]*0.1)));
+    }
+    const inactive = snapshot.pools.filter(p => !p.alive).map(p => p.points);
+    [...pairValues,...tripleValues,...inactive].forEach((v,i) => slots[i].add(v));
     for (const p of snapshot.pools.filter(p => p.alive))
       assert.ok((p.kind === 'pair' ? pairValues : tripleValues).includes(p.points));
   }
-  assert.ok(values.size > 1, 'Same attendance should allow different point values');
+  assert.ok(slots.every(s => s.size > 1), 'All active and consolation slots must vary');
 }
 let sample20 = null;
 const shareReport = {};
@@ -146,12 +150,14 @@ for (const n of testNs) {
   for (const dp of deadPairs) {
     assert.equal(dp.alive, false);
     assert.equal(dp.consolation, variant === 'C15');
-    assert.equal(dp.points, poolCfg.consolationPair);
+    if (variant === 'A') assert.equal(dp.points, 0);
+    else assert.ok(dp.points > 0 && Math.abs(dp.points - poolCfg.consolationPair) <= Math.max(1, Math.round(poolCfg.consolationPair*0.2)));
   }
   for (const dt of deadTris) {
     assert.equal(dt.alive, false);
     assert.equal(dt.consolation, variant === 'C15');
-    assert.equal(dt.points, poolCfg.consolationTriple);
+    if (variant === 'A') assert.equal(dt.points, 0);
+    else assert.ok(dt.points > 0 && Math.abs(dt.points - poolCfg.consolationTriple) <= Math.max(1, Math.round(poolCfg.consolationTriple*0.2)));
   }
 
   // (c) Tier-1 checks: K_t1 = min(8, n), zero dead-pool comparisons, MAP caps, zero prefix/wish/grammar bugs
@@ -235,7 +241,7 @@ for (const n of testNs) {
   shareReport[n] = { directCount, expectedT2, pct: +(directShare * 100).toFixed(1), directTrue, directFalse: directCount - directTrue };
   assert.ok(directShare >= 0.55, `Tier-2 direct share too low at N=${n}: ${(directShare * 100).toFixed(1)}%`);
 }
-console.log('[PASS] All V3.1 invariants verified across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40');
+console.log('[PASS] All V3.3 invariants verified across N = 10, 12, 16, 18, 20, 25, 29, 30, 35, 39, 40');
 console.log('[STRATIFIED] Direct-clue share N=18:', `${shareReport[18].directCount}/${shareReport[18].expectedT2} (${shareReport[18].pct}%, T=${shareReport[18].directTrue}/F=${shareReport[18].directFalse})`);
 console.log('[STRATIFIED] Direct-clue share N=20:', `${shareReport[20].directCount}/${shareReport[20].expectedT2} (${shareReport[20].pct}%, T=${shareReport[20].directTrue}/F=${shareReport[20].directFalse})`);
 
