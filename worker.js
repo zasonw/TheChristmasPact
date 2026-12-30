@@ -250,6 +250,11 @@ export default {
         const variant = body.variant === 'A' ? 'A' : body.variant === 'C15' ? 'C15' : (ctx.variant || 'C15');
         const checks = body.checks ?? ctx.checks ?? 5;
         const attempt = generateV3Attempt({ roster: ctx.roster, seed, variant, checks });
+        if (attempt.passed && ctx.previousPools?.length &&
+            attempt.snapshot.pools.every(p => ctx.previousPools.some(
+              q => p.key === q.key && p.points === q.points && p.alive === q.alive))) {
+          return reply({ok:true, passed:false, retryable:true, audit:{reasons:['与上次分配相同，重新抽取']}});
+        }
         if (!attempt.passed) {
           return reply({
             ok: true,

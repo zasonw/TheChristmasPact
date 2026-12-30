@@ -101,6 +101,9 @@ export function sandboxAction(room, body, now, host, inventory) {
     if (!verificationGames.includes(body.kind)) throw Error('请选择个人验证游戏');
     if (op === 'verify') {
       if (!room.earned.some(c => c.id === body.clue)) throw Error('请先完成联盟挑战获取情报');
+      const attempts = Object.values(player.checks);
+      if (attempts.length >= 5 || attempts.filter(c => c.state === 'verified').length >= 3)
+        throw Error('本轮测试已达验证上限');
       if (player.checks[body.clue]) throw Error('该情报已验证过');
     }
     const soloTimers = {};

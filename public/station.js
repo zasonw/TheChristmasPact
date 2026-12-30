@@ -159,7 +159,7 @@ function confirmCharge() {
   if (state.modern)
     add(
       'p',
-      '剩余 ' +
+      '成功 ' + (state.successes ?? 0) + '/3 · 剩余 ' +
         state.remaining +
         ' 次　·　记忆 ' +
         state.rules.watch +

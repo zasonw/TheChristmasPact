@@ -405,7 +405,7 @@ async function launch(k, demo) {
       notice.textContent = '这个编号目前无法验证';
       return;
     }
-    const remaining = state.rules.checks - (state.debits?.length || 0);
+    const remaining = attemptsLeft(state);
     if (await confirmAction('#' + item + ' · ' + names[k],
       `剩余验证 ${remaining}/${state.rules.checks} 次。开始消耗 1 次并扣 1 分，成功得 2 分（净 +1）并得知真假；失败或超时照扣 1 次，净 -1 且真假未知。`, '开始验证（−1分）')) send();
   } else if (demo || await confirmAction('准备正式挑战', '全员准备后开始倒数。', '继续准备')) send();
@@ -450,8 +450,8 @@ function instructions(k) {
     tip.className = 'status-note';
   }
   const warnings = [];
-  if (page === 'intel' && state.debits?.length >= state.rules.checks) {
-    warnings.push('验证次数已用完');
+  if (page === 'intel' && !attemptsLeft(state)) {
+    warnings.push(checkLimit(state));
   }
   if (page === 'team') {
     if (state.allianceRemaining === 0)
@@ -476,7 +476,7 @@ function instructions(k) {
   official.dataset.required =
     3 + (state.rules[k] || state.rules.watch + state.rules.answer);
   if (
-    (page === 'intel' && state.debits?.length >= state.rules.checks) ||
+    (page === 'intel' && !attemptsLeft(state)) ||
     (page === 'team' && (state.allianceRemaining === 0 || state.teamInfo.some(([, , busy]) => busy)))
   ) {
     official.disabled = true;
@@ -808,7 +808,7 @@ function challenge(r, n) {
       add(
         box,
         'p',
-        '剩余验证 ' + (state.rules.checks - state.debits.length) + ' 次',
+        '成功 ' + successCount(state) + '/3 · 剩余验证 ' + attemptsLeft(state) + ' 次',
       ).className = 'meta-line';
     } else if (won) {
       const clues = new Map(state.intel);
@@ -842,6 +842,13 @@ function isStartingId(s, id) {
     (s?.initial != null ? id === s.initial : !s?.managed && id === s?.n)
   );
 }
+const successCount = s => (s.debits || []).filter(d => d[3] === 'won').length;
+function attemptsLeft(s) {
+  return successCount(s) >= 3 ? 0 : Math.max(0, s.rules.checks - (s.debits?.length || 0));
+}
+function checkLimit(s) {
+  return successCount(s) >= 3 ? '已成功验证 3 条情报' : '验证次数已用完';
+}
 function openRulesDialog(s) {
   if (document.querySelector('.rules-dialog[open]')) return;
   const dialog = add(document.body, 'dialog');
@@ -857,11 +864,15 @@ function openRulesDialog(s) {
     ],
     [
       '联盟合作挑战（赢取秘密情报 · 无总数上限）',
-      '每个新组合自带 3 次成功机会（手机用 3 颗小星显示剩余次数，不是分数）。系统随机分配 4 款合作小游戏之一，赢一次消耗 1 次机会并获得秘密情报（2 人 1 条 / 3 人 2 条，不直接加分），失败不扣机会不扣分。没有个人情报总数上限：机会用完可留盟等待终局，也可退出找新伙伴组新盟，立刻再获 3 次新机会。',
+      '每个新组合自带 3 次成功机会（手机用 3 颗小星显示剩余次数，不是分数）。系统随机分配 4 款合作小游戏之一，赢一次消耗 1 次机会并获得秘密情报（2–5 人分别获 1–4 条，已有编号不重复入库，不直接加分），失败不扣机会不扣分。没有个人情报总数上限：机会用完可留盟等待终局，也可退出找新伙伴组新盟，立刻再获 3 次新机会。',
+    ],
+    [
+      '交叉核对情报',
+      '不同联盟可能收到同一编号，重复出现不能证明真假。找描述同一组合的不同线索，比较它们是否矛盾。手机上的个人标记只代表你的判断。',
     ],
     [
       '个人验证挑战（iPad A/B 台 · 辨别情报真假）',
-      `专属情报 100% 真实；秘密情报有真有假。想确认某条秘密情报是真是假，每人共 ${checks} 次（A/B 台共用，每条限一次）：手机取 8 位码 → 空闲台免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假；失败或超时照扣 1 次，净 -1 且无法得知真假（失败不代表情报为假）。`,
+      `专属情报 100% 真实；秘密情报有真有假。想确认某条秘密情报是真是假，每人最多 ${checks} 次，成功 3 次即停止（A/B 台共用，每条限一次）：手机取 8 位码 → 空闲台免费配对 → 点击「正式开始」扣 1 分并随机玩 2 款记忆游戏之一 → 过关得 2 分（净 +1）且仅你本人得知真假；失败或超时照扣 1 次，净 -1 且无法得知真假（失败不代表情报为假）。`,
     ],
     [
       '奖池平分与终局锁定',
@@ -1155,14 +1166,14 @@ function intelPage(s) {
   const box = section('我的秘密情报');
   const label = (id) =>
     s.managed ? 'I-' + String(id).padStart(3, '0') : '#' + id;
-  const remaining = Math.max(0, s.rules.checks - (s.debits?.length || 0));
+  const remaining = attemptsLeft(s);
   const list = new Map(Array.isArray(s.intel) ? s.intel : []);
   if (s.managed && s.active) {
     renderStationLockBanner(box, s);
     add(
       box,
       'p',
-      '剩余验证 ' +
+      '成功 ' + successCount(s) + '/3 · 剩余验证 ' +
         remaining +
         ' 次（共 ' + s.rules.checks + ' 次）。A/B 台共用，每条仅一次，失败或超时照扣次数且真假未知。可输入别人分享的本场编号，查询和配对免费。',
     ).className = 'meta-line';
@@ -1201,7 +1212,7 @@ function intelPage(s) {
   const filter = add(filterWrap, 'select');
   const filterKey = storeKey('intel-filter');
   for (const [value, title] of Object.entries({
-    all: '全部', pending: '未验证', verified: '已验证', failed: '验证失败',
+    all: '全部', marked: '我的标记', pending: '未验证', verified: '已验证', failed: '验证失败',
   })) add(filter, 'option', title).value = value;
   filter.value = sessionStorage.getItem(filterKey) || 'all';
   const archive = add(box, 'div');
@@ -1209,7 +1220,8 @@ function intelPage(s) {
   const refreshFilter = () => {
     sessionStorage.setItem(filterKey, filter.value);
     for (const card of archive.children) {
-      card.hidden = filter.value !== 'all' && card.dataset.status !== filter.value;
+      card.hidden = filter.value === 'marked' ? !card.dataset.note :
+        filter.value !== 'all' && card.dataset.status !== filter.value;
     }
   };
   filter.onchange = refreshFilter;
@@ -1235,6 +1247,12 @@ function intelPage(s) {
     statusBadge.className = 'intel-status';
     statusBadge.dataset.tone = tone;
     add(open, 'span', clue).className = 'intel-body';
+    const note = localStorage.getItem(storeKey('note-' + id));
+    if (note) {
+      card.dataset.note = note;
+      add(open, 'small', '我的标记 · ' + note);
+    }
+
   }
   refreshFilter();
   if (s.active && !s.managed) {
@@ -1248,6 +1266,28 @@ function intelPage(s) {
     const detail = section(
       label(selected) + ' ' + (clueText || '转述情报'),
     );
+    if (clueText && !isStartingId(s, selected)) {
+      // Compare only text already visible in this player's own inventory.
+      const topics = clueText.match(/「[^「」]+」/g) || [];
+      const related = [...list].filter(([id, text]) =>
+        id !== selected && !isStartingId(s, id) && topics.some(topic => text?.includes(topic)));
+      if (related.length) {
+        const compare = add(detail, 'details');
+        compare.className = 'starting-clue';
+        add(compare, 'summary', '对照我的相关情报 · ' + related.length);
+        for (const [id, text] of related) add(compare, 'p', label(id) + '　' + text);
+      }
+      const key = storeKey('note-' + selected);
+      const mark = add(add(detail, 'label', '我的标记（仅存本机，非验证结果）'), 'select');
+      for (const value of ['', '⭐ 重点关注', '倾向真实', '倾向虚假', '他人声称已验证', '存在矛盾'])
+        add(mark, 'option', value || '未标记').value = value;
+      mark.value = localStorage.getItem(key) || '';
+      mark.onchange = () => {
+        if (mark.value) localStorage.setItem(key, mark.value);
+        else localStorage.removeItem(key);
+        navigate('intel');
+      };
+    }
     const result = s.debits?.find((d) => d[0] === selected && d[3] === 'won');
     if (result) {
       add(detail, 'h2', '仅你可见：' + (result[4] ? '真实' : '错误')).className =
@@ -1257,7 +1297,7 @@ function intelPage(s) {
     } else if (s.managed && s.debits?.some((d) => d[0] === selected)) {
       add(detail, 'p', '本条已尝试，无法重复验证。').className = 'status-note status-note-warn';
     } else if (s.managed && !remaining) {
-      add(detail, 'p', '验证次数已用完').className = 'status-note status-note-warn';
+      add(detail, 'p', checkLimit(s)).className = 'status-note status-note-warn';
     } else if (s.active && s.station) {
       if (s.paired) {
         add(
@@ -1500,7 +1540,7 @@ function render(s) {
     const intelList = Array.isArray(s.intel) ? s.intel : [];
     const secretCount = intelList.filter(([id]) => !isStartingId(s, id)).length;
     const used = s.debits?.length || 0;
-    const rem = Math.max(0, s.rules.checks - used);
+    const rem = attemptsLeft(s);
     const netScore = (s.debits || []).reduce(
       (sum, d) => sum + (d[3] === 'won' ? 1 : -1),
       0,
@@ -1553,7 +1593,7 @@ function render(s) {
       'strong',
       s.managed ? `${netScore} 分` : `${used} 分`,
     ).className = 'stat-value';
-    add(tileScore, 'span', `剩余 ${rem}/${s.rules.checks} 次`).className = 'stat-sub';
+    add(tileScore, 'span', `剩 ${rem} 次 · 成功 ${successCount(s)}/3`).className = 'stat-sub';
 
     startingClue(home, s);
 

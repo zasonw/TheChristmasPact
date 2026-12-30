@@ -602,7 +602,7 @@ function settings() {
     return s;
   };
   const variant = select(
-    'V3.1 积分池方案',
+    'V3.2 积分池方案',
     [
       ['C15', 'C15 · 15% 安慰池（默认）'],
       ['A', 'A · 无安慰池（纯死池 0 分）'],
@@ -658,7 +658,7 @@ function settings() {
   const limits = [
     input(body, '联盟开始上限', rules.starts, 1, 99),
     input(body, '联盟成功上限', rules.wins, 1, 99),
-    input(body, '个人验证上限（1–5，默认 5）', Math.min(5, Math.max(1, rules.checks ?? 5)), 1, 5),
+    input(body, '个人验证尝试上限（默认 5，成功 3 次即止）', Math.min(5, Math.max(1, rules.checks ?? 5)), 1, 5),
   ];
   const version = state.version;
   write(
@@ -855,7 +855,7 @@ async function generateV3World() {
           preview: res.preview ?? null,
           attempts: attempt,
         };
-        flash = `本场 V3.1 世界与情报已生成（第 ${attempt} 次尝试通过审计）`;
+        flash = `本场 V3.2 奖池与情报已生成（第 ${attempt} 次尝试通过审计）`;
         setTimeout(() => (flash = ''), 4500);
         await refresh();
         return;
@@ -939,7 +939,7 @@ function renderV3Preview(box, n, formal) {
   const genRow = actions(v3Box);
   const genBtn = write(
     genRow,
-    v3Generating ? v3Progress : draft?.passed ? '重新生成/预览世界与情报' : '生成/预览本场世界与情报',
+    v3Generating ? v3Progress : draft?.passed ? '重新随机生成奖池与情报' : '生成/预览本场世界与情报',
     generateV3World,
     draft?.passed && !drifted ? 'secondary' : '',
   );
@@ -959,14 +959,14 @@ function renderV3Preview(box, n, formal) {
     if (formal)
       line(
         v3Box,
-        '正式开场前请先生成并预览本场 V3.1 世界与情报（自动重试最多 15 次以适配 Workers 免费版 10ms CPU 限制）。',
+        '正式开场前请先生成并预览本场 V3.2 世界与情报（自动重试最多 15 次以适配 Workers 免费版 10ms CPU 限制）。',
       );
     return { ready: false, drifted: false };
   }
   const detailsEl = el(v3Box, 'details', null, 'v3-preview');
   if (!draft.passed || drifted) detailsEl.open = true;
   const sum = el(detailsEl, 'summary');
-  el(sum, 'span', '本场 V3.1 世界与情报预览（仅主持人可见）');
+  el(sum, 'span', '本场 V3.2 世界与情报预览（仅主持人可见）');
   el(
     sum,
     'span',
@@ -1056,10 +1056,10 @@ function renderPrizePoolPanel(root) {
       ? Math.min(40, Math.max(10, Math.round(Number(poolPreviewN) || clampedEnabled)))
       : clampedEnabled;
 
-  // Part A — 按人数 N 奖池档位速查
+  // Part A — 人数预览 · 基准分值（本场随机分配见下方）
   const partA = el(panel, 'div', null, 'pool-subblock');
   const pickerRow = el(partA, 'div', null, 'pool-n-picker');
-  el(pickerRow, 'h3', '按人数 N 奖池档位速查');
+  el(pickerRow, 'h3', '人数预览 · 基准分值（本场随机分配见下方）');
   const pickerControls = el(pickerRow, 'div', null, 'inline');
   const lbl = el(pickerControls, 'label', '预览人数 N（10–40）');
   lbl.className = 'inline';
@@ -1398,7 +1398,7 @@ function overview() {
           if (
             confirm(
               formal
-                ? `冻结当前启用 ${enabledCount} 张卡（目前已有 ${entered.length} 人入场，晚到玩家开场后可直接扫码进入）与 V3.1 世界草稿并开始正式场？`
+                ? `冻结当前启用 ${enabledCount} 张卡（目前已有 ${entered.length} 人入场，晚到玩家开场后可直接扫码进入）与 V3.2 世界草稿并开始正式场？`
                 : '开始试玩？',
             )
           )
@@ -1546,7 +1546,7 @@ const opsText = {
   score: '调整积分',
   cancelRound: '取消挑战',
   dissolve: '解散联盟',
-  saveV3Draft: '生成V3.1世界草稿',
+  saveV3Draft: '生成V3.2世界草稿',
 };
 const BALANCED_RESOURCES = ['礼物', '雪花', '糖果', '贺卡'];
 let balancedTarget = 20;

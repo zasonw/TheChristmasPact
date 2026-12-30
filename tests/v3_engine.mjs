@@ -99,6 +99,22 @@ function generateWithRetry(roster, variant, baseSeed) {
   throw new Error(`Failed to generate passing V3 attempt for N=${roster.length} (${variant}) in 20 tries`);
 }
 
+for (const n of [20,30,40]) {
+  const roster = makeRoster(n);
+  const base = computePools(n);
+  const values = new Set();
+  for (let k=0; k<6; k++) {
+    const {snapshot} = generateWithRetry(roster,'C15','reroll-'+n+'-'+k);
+    const sum = xs => xs.reduce((a,b) => a+b,0);
+    const {pairValues, tripleValues} = snapshot.config_params;
+    assert.equal(sum(pairValues),sum(base.pairValues));
+    assert.equal(sum(tripleValues),sum(base.tripleValues));
+    values.add(JSON.stringify([pairValues,tripleValues]));
+    for (const p of snapshot.pools.filter(p => p.alive))
+      assert.ok((p.kind === 'pair' ? pairValues : tripleValues).includes(p.points));
+  }
+  assert.ok(values.size > 1, 'Same attendance should allow different point values');
+}
 let sample20 = null;
 const shareReport = {};
 

@@ -187,6 +187,30 @@ insert into pact_admin.access_links(role,token_hash,expires_at) values('admin',s
     );
     return ok(await desk(i, 'start', { kind: gift, pair, version })).round.id;
   };
+  // Use an isolated ledger so both station paths see the same caps.
+  await db.exec('begin');
+  await sql(`update pact_admin.sessions set trial_rules=trial_rules || '{"checks":5}' where id=$1`,id);
+  await sql(`insert into pact_admin.intel(sid,num,clue,truth,owners,tier)
+    select $1,j,'test',true,array[1,2],'secret' from generate_series(201,209) j`, id);
+  await sql(`insert into pact_admin.rounds(sid,team,members,leader,item,kind,demo,state,began,ended)
+    select $1,gen_random_uuid(),array[1,2],1,j,'split',false,'won',now(),now() from generate_series(201,209) j`,id);
+  let number = 200;
+  const record = async (n,result) => sql(`with r as (
+    insert into pact_admin.rounds(sid,members,leader,item,kind,demo,state,began,ended)
+    values($1,array[$2::int],$2,$4,'cards',false,$3,now(),now()) returning id)
+    insert into pact_admin.debits(attempt,sid,n,nonce) select id,$1,$2,gen_random_uuid() from r`,id,n,result,++number);
+  for(let i=0;i<3;i++) await record(1,'won');
+  assert.match((await play(1,'pair',{item})).error,/成功验证 3/);
+  for(let i=0;i<5;i++) await record(2,'lost');
+  assert.match((await play(2,'pair',{item})).error,/次数已用完/);
+  await sql('update pact_admin.debits set reversed=true where attempt=(select attempt from pact_admin.debits where sid=$1 and n=1 limit 1)',id);
+  ok(await play(1,'pair',{item}));
+  const pairing = ok(await desk(2,'pair',{code:(await play(1)).pair.code}));
+  const picked = ok(await desk(2,'pick',{pair:pairing.pair}));
+  assert.equal(picked.successes,2);
+  await record(1,'won');
+  assert.match((await desk(2,'start',{kind:picked.gift,pair:pairing.pair,version:picked.version})).error,/成功验证 3/);
+  await db.exec('rollback');
   const a = await start(1, 1),
     b = await start(2, 2);
   ok(

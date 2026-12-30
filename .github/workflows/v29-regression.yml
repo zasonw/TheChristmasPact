@@ -1,4 +1,4 @@
-name: V3.1 regression
+name: V3.2 regression
 on:
   push:
     branches: [main]
@@ -22,7 +22,7 @@ jobs:
         run: node tests/practice.mjs
       - name: Check multiplayer sandbox engine
         run: node tests/sandbox.mjs
-      - name: Check V3.1 world & intelligence engine
+      - name: Check V3.2 world & intelligence engine
         run: node tests/v3_engine.mjs
       - name: Check database and scored gameplay
         run: |

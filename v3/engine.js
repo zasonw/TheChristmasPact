@@ -1837,6 +1837,16 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
   const specs = buildT2Specs();
   const rng = createRng(seedHex);
   const poolCfg = computePools(n, cleanVariant);
+  // Move points between the highest and lowest slots. Preserve the tier
+  // budgets, order and C15 means. Keep world selection on its own RNG.
+  const spread = createRng('spread:' + seedHex);
+  for (const [slots, high, low, range] of [
+    [poolCfg.pairValues, 0, 3, 3], [poolCfg.tripleValues, 2, 1, 4],
+  ]) {
+    const delta = 1 + spread.int(range);
+    slots[high] += delta;
+    slots[low] -= delta;
+  }
   const targetT2 = recommendedTier2Count(n);
   const kT1 = Math.min(8, n);
   const rosterHash = computeRosterHash(normRoster);
@@ -1921,6 +1931,21 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
   for (const c of activeCombos) for (const r of c.resources) resDegrees[r]++;
 
   // 5. Build Tier-1 clues (K_t1 pool_hint + (N - K_t1) table_info — visually indistinguishable!)
+  // Reject drafts where a changed spread or rounding would invalidate
+  // any guaranteed-true numerical starting hint.
+  const triples = Array.from(scaledW0.slice(6)).filter(Boolean).sort((a,b) => a-b);
+  const pairSum = r => RES_PAIR_IDX[r].reduce((sum,i) => sum + scaledW0[i], 0);
+  for (const index of t1Res.sel) {
+    const [op,a,b] = fs.t1List[index].desc;
+    const value = op.startsWith('trsum') ? triples[1]+triples[0] : triples[1]-triples[0];
+    const limit = Math.round(a * poolCfg.mt);
+    if ((op === 'res_psum_gt' && pairSum(a) <= pairSum(b)) ||
+        (['trsum_gt','trdiff_gt'].includes(op) && value <= limit) ||
+        (['trsum_lt','trdiff_lt'].includes(op) && value >= limit)) {
+      return { passed:false, retryable:true, seed:seedHex, snapshot:null,
+        audit:{ reasons:['动态档位与初始情报不符，请重抽'] } };
+    }
+  }
   const poolHintItems = t1Res.sel.map((t1Idx) => {
     const { fam, desc } = fs.t1List[t1Idx];
     return { category: 'pool_hint', clue: renderT1Clue(desc, poolCfg), predicate: { fam, desc } };
@@ -2011,6 +2036,7 @@ export function generateV3Attempt({ roster, seed, variant = 'C15', checks = 5 })
     generator_seed: seedHex,
     config_params: {
       variant: cleanVariant,
+      pairValues: poolCfg.pairValues, tripleValues: poolCfg.tripleValues,
       consolation_rate: poolCfg.consolationRate,
       consolation_pair: poolCfg.consolationPair,
       consolation_triple: poolCfg.consolationTriple,

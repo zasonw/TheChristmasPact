@@ -270,6 +270,9 @@ insert into auth.users values(gen_random_uuid());create function auth.uid() retu
       .getByText(/未经验证/)
       .first()
       .click();
+    await b.getByLabel(/我的标记（仅存本机/).selectOption('存在矛盾');
+    await b.getByText('我的标记 · 存在矛盾').waitFor();
+    if (await page.getByText('我的标记 · 存在矛盾').count()) throw Error('private mark leaked');
     await b.getByText(/获取配对码/).click();
     const code = (
       await b.locator('h2').filter({ hasText: '配对码' }).innerText()
